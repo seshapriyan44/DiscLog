@@ -24,7 +24,24 @@ import {
   normalizeMatchText,
   rankAndDeduplicateResults,
 } from '../../server/providers/matching.ts';
-import type { AlbumRecord, GymSessionRecord, MusicBrainzSearchResult, PendingMutation } from '../../types.ts';
+import {
+  DEFAULT_ITUNES_STOREFRONT,
+  getItunesStorefront,
+} from '../../server/providers/itunes.ts';
+import {
+  buildSearchCacheKey,
+  searchAlbumsMultiProvider,
+  type SearchCacheAdapter,
+} from '../../server/providers/orchestrator.ts';
+import { MusicBrainzError } from '../../server/musicbrainz.ts';
+import type { MetadataProvider } from '../../server/providers/types.ts';
+import type {
+  AlbumRecord,
+  GymSessionRecord,
+  MetadataProviderName,
+  MusicBrainzSearchResult,
+  PendingMutation,
+} from '../../types.ts';
 
 function makeAlbum(id: number, rgId: string, title: string, artistName: string, year = '2020'): AlbumRecord {
   return {
@@ -570,5 +587,332 @@ test('Provider matching normalizes Tamil/composer variants, ranks exact matches 
     },
   ]), false);
 });
+
+test('iTunes storefront defaults to IN when missing, empty, or invalid and supports override', () => {
+  const previous = process.env['ITUNES_STOREFRONT'];
+  try {
+    delete process.env['ITUNES_STOREFRONT'];
+    assert.equal(DEFAULT_ITUNES_STOREFRONT, 'IN');
+    assert.equal(getItunesStorefront(), 'IN');
+
+    process.env['ITUNES_STOREFRONT'] = '   ';
+    assert.equal(getItunesStorefront(), 'IN');
+
+    process.env['ITUNES_STOREFRONT'] = 'INDIA';
+    assert.equal(getItunesStorefront(), 'IN');
+
+    process.env['ITUNES_STOREFRONT'] = ' us ';
+    assert.equal(getItunesStorefront(), 'US');
+  } finally {
+    if (previous === undefined) {
+      delete process.env['ITUNES_STOREFRONT'];
+    } else {
+      process.env['ITUNES_STOREFRONT'] = previous;
+    }
+  }
+});
+
+test('buildSearchCacheKey scopes by normalized query, effective provider order, and storefront', () => {
+  const registry: Record<MetadataProviderName, MetadataProvider> = {
+    itunes: {
+      name: 'itunes',
+      isConfigured: () => true,
+      searchAlbums: async () => ({ ok: true, provider: 'itunes', results: [], cached: false, latencyMs: 1 }),
+    },
+    musicbrainz: {
+      name: 'musicbrainz',
+      isConfigured: () => true,
+      searchAlbums: async () => ({ ok: true, provider: 'musicbrainz', results: [], cached: false, latencyMs: 1 }),
+    },
+    spotify: {
+      name: 'spotify',
+      isConfigured: () => false,
+      searchAlbums: async () => ({ ok: true, provider: 'spotify', results: [], cached: false, latencyMs: 1 }),
+    },
+  };
+
+  const inKey = buildSearchCacheKey('Roja A. R. Rahman', {
+    order: ['itunes', 'musicbrainz'],
+    storefront: 'IN',
+    registry,
+  });
+  const normalizedVariant = buildSearchCacheKey('  roja   a.r. rahman  ', {
+    order: ['itunes', 'musicbrainz'],
+    storefront: 'in',
+    registry,
+  });
+  assert.equal(inKey.cacheKey, normalizedVariant.cacheKey);
+
+  // Different storefronts produce distinct keys
+  const usKey = buildSearchCacheKey('Roja A. R. Rahman', {
+    order: ['itunes', 'musicbrainz'],
+    storefront: 'US',
+    registry,
+  });
+  assert.notEqual(inKey.cacheKey, usKey.cacheKey);
+
+  // Different provider orders produce distinct keys
+  const reversedKey = buildSearchCacheKey('Roja A. R. Rahman', {
+    order: ['musicbrainz', 'itunes'],
+    storefront: 'IN',
+    registry,
+  });
+  assert.notEqual(inKey.cacheKey, reversedKey.cacheKey);
+
+  // Non-iTunes provider order omits sf= segment
+  const mbOnlyKey = buildSearchCacheKey('Roja A. R. Rahman', {
+    order: ['musicbrainz'],
+    storefront: 'US',
+    registry,
+  });
+  assert.equal(mbOnlyKey.storefront, undefined);
+  assert.equal(mbOnlyKey.cacheKey.includes('sf='), false);
+
+  // Unconfigured provider is excluded from effectiveOrder so cache isn't fragmented
+  const withUnconfiguredSpotify = buildSearchCacheKey('Roja A. R. Rahman', {
+    order: ['spotify', 'itunes', 'musicbrainz'],
+    storefront: 'IN',
+    registry,
+  });
+  assert.deepEqual(withUnconfiguredSpotify.effectiveOrder, ['itunes', 'musicbrainz']);
+  assert.equal(withUnconfiguredSpotify.cacheKey, inKey.cacheKey);
+});
+
+test('Orchestrator recovers relevant stale cache after earlier empty + fallback failure without caching empty miss', async () => {
+  const dawnFm: MusicBrainzSearchResult = {
+    musicbrainzReleaseGroupId: 'itunes:album:1603171516',
+    musicbrainzReleaseId: null,
+    title: 'Dawn FM',
+    artistName: 'The Weeknd',
+    releaseDate: '2022-01-07',
+    artworkUrl: '',
+    trackCount: 16,
+    primaryType: 'Album',
+    score: 100,
+    provider: 'itunes',
+  };
+
+  const setCalls: Array<{ key: string; results: MusicBrainzSearchResult[] }> = [];
+  const cacheAdapter: SearchCacheAdapter = {
+    getFresh: async () => null,
+    getStale: async (key) => (key.includes('dawn fm') ? [dawnFm] : null),
+    set: async (key, results) => {
+      setCalls.push({ key, results });
+    },
+  };
+
+  const registry: Record<MetadataProviderName, MetadataProvider> = {
+    itunes: {
+      name: 'itunes',
+      isConfigured: () => true,
+      searchAlbums: async () => ({ ok: true, provider: 'itunes', results: [], cached: false, latencyMs: 5 }),
+    },
+    musicbrainz: {
+      name: 'musicbrainz',
+      isConfigured: () => true,
+      searchAlbums: async () => ({
+        ok: false,
+        provider: 'musicbrainz',
+        kind: 'upstream_busy',
+        message: 'MusicBrainz is temporarily overloaded (HTTP 503).',
+        httpStatus: 503,
+        retryAfterSeconds: 2,
+        latencyMs: 12,
+      }),
+    },
+    spotify: {
+      name: 'spotify',
+      isConfigured: () => false,
+      searchAlbums: async () => ({ ok: true, provider: 'spotify', results: [], cached: false, latencyMs: 1 }),
+    },
+  };
+
+  const response = await searchAlbumsMultiProvider('Dawn FM', {
+    forceOrder: ['itunes', 'musicbrainz'],
+    storefront: 'IN',
+    registry,
+    cacheAdapter,
+    memCache: new Map(),
+    inFlightMap: new Map(),
+  });
+
+  assert.equal(response.cached, true);
+  assert.equal(response.stale, true);
+  assert.equal(response.fallbackUsed, true);
+  assert.equal(response.results.length, 1);
+  assert.equal(response.results[0].title, 'Dawn FM');
+  assert.equal(setCalls.length, 0);
+
+  // Unrelated stale cache must NOT be returned, and partial empty miss must NOT be cached
+  const unrelatedCache: SearchCacheAdapter = {
+    getFresh: async () => null,
+    getStale: async () => [dawnFm],
+    set: async (key, results) => {
+      setCalls.push({ key, results });
+    },
+  };
+  const unrelatedRes = await searchAlbumsMultiProvider('zzxq9876nonexistent', {
+    forceOrder: ['itunes', 'musicbrainz'],
+    storefront: 'IN',
+    registry,
+    cacheAdapter: unrelatedCache,
+    memCache: new Map(),
+    inFlightMap: new Map(),
+  });
+  assert.deepEqual(unrelatedRes.results, []);
+  assert.equal(unrelatedRes.stale, undefined);
+  assert.equal(setCalls.length, 0);
+});
+
+test('Orchestrator preserves retry error when all providers fail, caches clean empties, and dedupes in-flight requests', async () => {
+  const emptyCache: SearchCacheAdapter = {
+    getFresh: async () => null,
+    getStale: async () => null,
+    set: async () => {},
+  };
+
+  // 1) All providers fail with no stale hit -> throws MusicBrainzError preserving retryable metadata
+  const failingRegistry: Record<MetadataProviderName, MetadataProvider> = {
+    itunes: {
+      name: 'itunes',
+      isConfigured: () => true,
+      searchAlbums: async () => ({
+        ok: false,
+        provider: 'itunes',
+        kind: 'timeout',
+        message: 'Apple iTunes Search timed out.',
+        latencyMs: 10,
+      }),
+    },
+    musicbrainz: {
+      name: 'musicbrainz',
+      isConfigured: () => true,
+      searchAlbums: async () => ({
+        ok: false,
+        provider: 'musicbrainz',
+        kind: 'upstream_busy',
+        message: 'MusicBrainz is temporarily overloaded (HTTP 503).',
+        httpStatus: 503,
+        retryAfterSeconds: 4,
+        latencyMs: 10,
+      }),
+    },
+    spotify: {
+      name: 'spotify',
+      isConfigured: () => false,
+      searchAlbums: async () => ({ ok: true, provider: 'spotify', results: [], cached: false, latencyMs: 1 }),
+    },
+  };
+
+  await assert.rejects(
+    () =>
+      searchAlbumsMultiProvider('Starboy', {
+        forceOrder: ['itunes', 'musicbrainz'],
+        storefront: 'IN',
+        registry: failingRegistry,
+        cacheAdapter: emptyCache,
+        memCache: new Map(),
+        inFlightMap: new Map(),
+      }),
+    (err: unknown) => {
+      assert.ok(err instanceof MusicBrainzError);
+      assert.equal(err.code, 'UPSTREAM_BUSY');
+      assert.equal(err.httpStatus, 503);
+      assert.equal(err.retryAfterSeconds, 4);
+      assert.match(err.message, /503/);
+      return true;
+    },
+  );
+
+  // 2) Clean zero-result across all providers caches negative empty result
+  const cachedEmpties: Array<{ key: string; results: MusicBrainzSearchResult[] }> = [];
+  const cleanEmptyCache: SearchCacheAdapter = {
+    getFresh: async () => null,
+    getStale: async () => null,
+    set: async (key, results) => {
+      cachedEmpties.push({ key, results });
+    },
+  };
+  const emptyRegistry: Record<MetadataProviderName, MetadataProvider> = {
+    itunes: {
+      name: 'itunes',
+      isConfigured: () => true,
+      searchAlbums: async () => ({ ok: true, provider: 'itunes', results: [], cached: false, latencyMs: 2 }),
+    },
+    musicbrainz: {
+      name: 'musicbrainz',
+      isConfigured: () => true,
+      searchAlbums: async () => ({ ok: true, provider: 'musicbrainz', results: [], cached: false, latencyMs: 2 }),
+    },
+    spotify: {
+      name: 'spotify',
+      isConfigured: () => false,
+      searchAlbums: async () => ({ ok: true, provider: 'spotify', results: [], cached: false, latencyMs: 1 }),
+    },
+  };
+  const emptyRes = await searchAlbumsMultiProvider('NoSuchAlbumAnywhere99', {
+    forceOrder: ['itunes', 'musicbrainz'],
+    storefront: 'IN',
+    registry: emptyRegistry,
+    cacheAdapter: cleanEmptyCache,
+    memCache: new Map(),
+    inFlightMap: new Map(),
+  });
+  assert.deepEqual(emptyRes.results, []);
+  assert.equal(cachedEmpties.length, 1);
+  assert.deepEqual(cachedEmpties[0].results, []);
+
+  // 3) Concurrent uncached calls share the same in-flight promise (provider called once)
+  let providerCalls = 0;
+  const kissLand: MusicBrainzSearchResult = {
+    musicbrainzReleaseGroupId: 'itunes:album:690741956',
+    musicbrainzReleaseId: null,
+    title: 'Kiss Land',
+    artistName: 'The Weeknd',
+    releaseDate: '2013-09-10',
+    artworkUrl: '',
+    trackCount: 10,
+    primaryType: 'Album',
+    score: 100,
+    provider: 'itunes',
+  };
+  const slowRegistry: Record<MetadataProviderName, MetadataProvider> = {
+    itunes: {
+      name: 'itunes',
+      isConfigured: () => true,
+      searchAlbums: async () => {
+        providerCalls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        return { ok: true, provider: 'itunes', results: [kissLand], cached: false, latencyMs: 25 };
+      },
+    },
+    musicbrainz: emptyRegistry.musicbrainz,
+    spotify: emptyRegistry.spotify,
+  };
+  const sharedMem = new Map();
+  const sharedInFlight = new Map();
+  const [r1, r2] = await Promise.all([
+    searchAlbumsMultiProvider('The Weeknd Kiss Land', {
+      forceOrder: ['itunes', 'musicbrainz'],
+      storefront: 'IN',
+      registry: slowRegistry,
+      cacheAdapter: emptyCache,
+      memCache: sharedMem,
+      inFlightMap: sharedInFlight,
+    }),
+    searchAlbumsMultiProvider('the weeknd kiss land', {
+      forceOrder: ['itunes', 'musicbrainz'],
+      storefront: 'in',
+      registry: slowRegistry,
+      cacheAdapter: emptyCache,
+      memCache: sharedMem,
+      inFlightMap: sharedInFlight,
+    }),
+  ]);
+  assert.equal(providerCalls, 1);
+  assert.equal(r1.results[0].title, 'Kiss Land');
+  assert.equal(r2.results[0].title, 'Kiss Land');
+});
+
 
 

@@ -19,12 +19,14 @@ interface ItunesAlbumResult {
   releaseDate?: string;
 }
 
-function getStorefrontCountry(): string {
+export const DEFAULT_ITUNES_STOREFRONT = 'IN';
+
+export function getItunesStorefront(): string {
   const configured = process.env['ITUNES_STOREFRONT']?.trim().toUpperCase();
   if (configured && /^[A-Z]{2}$/.test(configured)) {
     return configured;
   }
-  return 'US';
+  return DEFAULT_ITUNES_STOREFRONT;
 }
 
 function inferPrimaryType(collectionName: string, collectionType?: string): string | null {
@@ -55,7 +57,7 @@ export const itunesProvider: MetadataProvider = {
       url.searchParams.set('entity', 'album');
       url.searchParams.set('media', 'music');
       url.searchParams.set('limit', '20');
-      url.searchParams.set('country', getStorefrontCountry());
+      url.searchParams.set('country', getItunesStorefront());
 
       const timeoutSignal = AbortSignal.timeout(ITUNES_TIMEOUT_MS);
       const combinedSignal = signal

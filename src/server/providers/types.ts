@@ -39,7 +39,9 @@ export interface MetadataProvider {
 export interface OrchestratedSearchResponse {
   results: MusicBrainzSearchResult[];
   cached: boolean;
+  stale?: boolean;
   provider: MetadataProviderName;
+  storefront?: string;
   fallbackUsed: boolean;
   attemptedProviders: MetadataProviderName[];
   responseMs: number;

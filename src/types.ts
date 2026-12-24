@@ -70,6 +70,7 @@ export interface MusicBrainzSearchResult {
 export interface AlbumSearchResponse {
   results: MusicBrainzSearchResult[];
   cached: boolean;
+  stale?: boolean;
   provider?: MetadataProviderName;
   fallbackUsed?: boolean;
   attemptedProviders?: MetadataProviderName[];

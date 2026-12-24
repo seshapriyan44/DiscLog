@@ -2,7 +2,7 @@ import type { MetadataProviderName, MusicBrainzSearchResult } from '../../types.
 import { getCachedSearch, getStaleCachedSearch, setCachedSearch } from '../../db/queries.ts';
 import { MusicBrainzError } from '../musicbrainz.ts';
 import { hasRelevantResult, normalizeMatchText } from './matching.ts';
-import { itunesProvider } from './itunes.ts';
+import { getItunesStorefront, itunesProvider } from './itunes.ts';
 import { musicBrainzProvider } from './musicbrainz.ts';
 import { spotifyProvider } from './spotify.ts';
 import type {
@@ -19,6 +19,7 @@ const DB_EMPTY_CACHE_TTL_HOURS = 1;
 
 interface CachedEnvelope {
   provider: MetadataProviderName;
+  storefront?: string;
   fallbackUsed: boolean;
   attemptedProviders: MetadataProviderName[];
   results: MusicBrainzSearchResult[];
@@ -34,7 +35,9 @@ const REGISTRY: Record<MetadataProviderName, MetadataProvider> = {
   musicbrainz: musicBrainzProvider,
 };
 
-const DEFAULT_ORDER: MetadataProviderName[] = ['spotify', 'itunes', 'musicbrainz'];
+// Default primary is Apple iTunes (India storefront by default), with MusicBrainz fallback.
+// Spotify remains fully supported when opted in via SEARCH_PROVIDER_ORDER and server credentials.
+const DEFAULT_ORDER: MetadataProviderName[] = ['itunes', 'musicbrainz'];
 
 export function getProviderOrder(): MetadataProviderName[] {
   const raw = process.env['SEARCH_PROVIDER_ORDER']?.trim();
@@ -47,15 +50,65 @@ export function getProviderOrder(): MetadataProviderName[] {
   return Array.from(new Set(parsed));
 }
 
-function setMemoryEntry(key: string, entry: CachedEnvelope): void {
-  if (memoryCache.has(key)) {
-    memoryCache.delete(key);
+export interface SearchCacheKeyOptions {
+  order: MetadataProviderName[];
+  storefront?: string;
+  registry?: Record<MetadataProviderName, MetadataProvider>;
+}
+
+/**
+ * Builds a deterministic, context-aware search cache and in-flight dedupe key.
+ * Includes normalized query, effective configured provider order, and Apple
+ * storefront when iTunes is active so incompatible catalogues never collide.
+ */
+export function buildSearchCacheKey(
+  rawQuery: string,
+  options: SearchCacheKeyOptions,
+): {
+  cacheKey: string;
+  normalizedQuery: string;
+  effectiveOrder: MetadataProviderName[];
+  storefront?: string;
+} {
+  const cleaned = rawQuery.trim().replace(/\s+/g, ' ');
+  const normalizedQuery = normalizeMatchText(cleaned) || cleaned.toLowerCase();
+  const registry = options.registry ?? REGISTRY;
+  const effectiveOrder = options.order.filter((name) => {
+    const provider = registry[name];
+    return Boolean(provider && provider.isConfigured());
+  });
+  const usesItunes = effectiveOrder.includes('itunes');
+  const storefront = usesItunes
+    ? (options.storefront?.trim().toUpperCase() || getItunesStorefront())
+    : undefined;
+
+  const parts = [`v3:rg`, `p=${effectiveOrder.join(',') || 'none'}`];
+  if (storefront) {
+    parts.push(`sf=${storefront}`);
   }
-  if (memoryCache.size >= MAX_CACHE_ENTRIES) {
-    const oldest = memoryCache.keys().next().value;
-    if (oldest) memoryCache.delete(oldest);
+  parts.push(`q=${normalizedQuery}`);
+
+  return {
+    cacheKey: parts.join(':'),
+    normalizedQuery,
+    effectiveOrder,
+    storefront,
+  };
+}
+
+function setMemoryEntry(
+  cache: Map<string, CachedEnvelope>,
+  key: string,
+  entry: CachedEnvelope,
+): void {
+  if (cache.has(key)) {
+    cache.delete(key);
   }
-  memoryCache.set(key, entry);
+  if (cache.size >= MAX_CACHE_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest) cache.delete(oldest);
+  }
+  cache.set(key, entry);
 }
 
 function inferProviderFromResults(results: MusicBrainzSearchResult[]): MetadataProviderName {
@@ -107,70 +160,133 @@ function toMusicBrainzError(lastFailure: ProviderSearchFailure | null): MusicBra
     lastFailure.message || 'Album search providers are temporarily unavailable. Please retry.',
     {
       code: 'UPSTREAM_BUSY',
-      httpStatus: lastFailure.httpStatus && lastFailure.httpStatus >= 400 ? lastFailure.httpStatus : 503,
+      httpStatus:
+        lastFailure.httpStatus && lastFailure.httpStatus >= 400 ? lastFailure.httpStatus : 503,
       retryAfterSeconds: lastFailure.retryAfterSeconds ?? 2,
     },
   );
 }
 
+export interface SearchCacheAdapter {
+  getFresh: (key: string) => Promise<MusicBrainzSearchResult[] | null>;
+  getStale: (key: string) => Promise<MusicBrainzSearchResult[] | null>;
+  set: (key: string, results: MusicBrainzSearchResult[], ttlHours: number) => Promise<void>;
+}
+
+const defaultCacheAdapter: SearchCacheAdapter = {
+  getFresh: getCachedSearch,
+  getStale: getStaleCachedSearch,
+  set: setCachedSearch,
+};
+
+export interface OrchestratorOptions {
+  signal?: AbortSignal;
+  forceOrder?: MetadataProviderName[];
+  storefront?: string;
+  bypassCache?: boolean;
+  /** Optional dependency injection strictly for deterministic automated tests. */
+  registry?: Record<MetadataProviderName, MetadataProvider>;
+  cacheAdapter?: SearchCacheAdapter;
+  memCache?: Map<string, CachedEnvelope>;
+  inFlightMap?: Map<string, Promise<OrchestratedSearchResponse>>;
+}
+
+async function resolveRelevantStaleResults(
+  query: string,
+  cacheKey: string,
+  memHit: CachedEnvelope | undefined,
+  cacheAdapter: SearchCacheAdapter,
+  allowLegacyFallback: boolean,
+  normalizedQuery: string,
+): Promise<MusicBrainzSearchResult[] | null> {
+  if (memHit && memHit.results.length > 0 && hasRelevantResult(query, memHit.results)) {
+    return memHit.results;
+  }
+
+  const candidateKeys = [cacheKey];
+  if (allowLegacyFallback) {
+    // Only fall back to legacy query-only keys when primary cache key misses,
+    // and strictly verify relevance before returning.
+    candidateKeys.push(`v2:rg:${normalizedQuery}`, `rg:${query.toLowerCase()}`);
+  }
+
+  for (const key of candidateKeys) {
+    const stale = await cacheAdapter.getStale(key);
+    if (stale && stale.length > 0 && hasRelevantResult(query, stale)) {
+      return stale;
+    }
+  }
+  return null;
+}
+
 export async function searchAlbumsMultiProvider(
   rawQuery: string,
-  options?: { signal?: AbortSignal; forceOrder?: MetadataProviderName[]; bypassCache?: boolean },
+  options?: OrchestratorOptions,
 ): Promise<OrchestratedSearchResponse> {
   const startedAt = Date.now();
   const cleaned = rawQuery.trim().replace(/\s+/g, ' ');
   const order = options?.forceOrder ?? getProviderOrder();
+  const registry = options?.registry ?? REGISTRY;
+  const cacheAdapter = options?.cacheAdapter ?? defaultCacheAdapter;
+  const activeMemCache = options?.memCache ?? memoryCache;
+  const activeInFlight = options?.inFlightMap ?? inFlight;
 
   if (cleaned.length < 2) {
     return {
       results: [],
       cached: true,
-      provider: order[0] ?? 'musicbrainz',
+      provider: order[0] ?? 'itunes',
       fallbackUsed: false,
       attemptedProviders: [],
       responseMs: Date.now() - startedAt,
     };
   }
 
-  const normalizedKey = normalizeMatchText(cleaned) || cleaned.toLowerCase();
-  const cacheKey = `v2:rg:${normalizedKey}`;
-  const useCache = !options?.bypassCache && !options?.forceOrder;
+  const { cacheKey, normalizedQuery, effectiveOrder, storefront } = buildSearchCacheKey(cleaned, {
+    order,
+    storefront: options?.storefront,
+    registry,
+  });
+  const useCache = !options?.bypassCache;
 
-  const memHit = useCache ? memoryCache.get(cacheKey) : undefined;
+  const memHit = useCache ? activeMemCache.get(cacheKey) : undefined;
   if (memHit && memHit.expiresAt > Date.now()) {
     return {
       results: memHit.results,
       cached: true,
       provider: memHit.provider,
+      storefront: memHit.storefront,
       fallbackUsed: memHit.fallbackUsed,
       attemptedProviders: memHit.attemptedProviders,
       responseMs: Date.now() - startedAt,
     };
   }
 
-  const existingFlight = useCache ? inFlight.get(cacheKey) : undefined;
+  const existingFlight = useCache ? activeInFlight.get(cacheKey) : undefined;
   if (existingFlight) {
     return existingFlight;
   }
 
   const job = (async (): Promise<OrchestratedSearchResponse> => {
     if (useCache) {
-      const dbHit = await getCachedSearch(cacheKey);
+      const dbHit = await cacheAdapter.getFresh(cacheKey);
       if (dbHit) {
         const provider = inferProviderFromResults(dbHit);
         const envelope: CachedEnvelope = {
           provider,
+          storefront,
           fallbackUsed: false,
           attemptedProviders: [provider],
           results: dbHit,
           expiresAt:
             Date.now() + (dbHit.length > 0 ? MEMORY_CACHE_TTL_MS : MEMORY_EMPTY_CACHE_TTL_MS),
         };
-        setMemoryEntry(cacheKey, envelope);
+        setMemoryEntry(activeMemCache, cacheKey, envelope);
         return {
           results: dbHit,
           cached: true,
           provider,
+          storefront,
           fallbackUsed: false,
           attemptedProviders: [provider],
           responseMs: Date.now() - startedAt,
@@ -183,9 +299,9 @@ export async function searchAlbumsMultiProvider(
     let firstFailure: ProviderSearchFailure | null = null;
     let lastFailure: ProviderSearchFailure | null = null;
 
-    for (let i = 0; i < order.length; i++) {
-      const name = order[i];
-      const provider = REGISTRY[name];
+    for (let i = 0; i < effectiveOrder.length; i++) {
+      const name = effectiveOrder[i];
+      const provider = registry[name];
       if (!provider || !provider.isConfigured()) {
         continue;
       }
@@ -197,26 +313,28 @@ export async function searchAlbumsMultiProvider(
         if (outcome.results.length > 0 && hasRelevantResult(cleaned, outcome.results)) {
           const fallbackUsed = firstFailure !== null || firstValidEmpty !== null;
           if (useCache) {
-            setMemoryEntry(cacheKey, {
+            setMemoryEntry(activeMemCache, cacheKey, {
               provider: outcome.provider,
+              storefront: outcome.provider === 'itunes' ? storefront : undefined,
               fallbackUsed,
               attemptedProviders,
               results: outcome.results,
               expiresAt: Date.now() + MEMORY_CACHE_TTL_MS,
             });
-            void setCachedSearch(cacheKey, outcome.results, DB_CACHE_TTL_HOURS);
+            void cacheAdapter.set(cacheKey, outcome.results, DB_CACHE_TTL_HOURS);
           }
           return {
             results: outcome.results,
             cached: outcome.cached,
             provider: outcome.provider,
+            storefront: outcome.provider === 'itunes' ? storefront : undefined,
             fallbackUsed,
             attemptedProviders,
             responseMs: Date.now() - startedAt,
           };
         }
 
-        // Track clean zero-result/no-relevant-match response and try next fallback provider
+        // Clean zero-result / no-relevant-match response — continue to next provider
         if (!firstValidEmpty) {
           firstValidEmpty = { provider: outcome.provider };
         }
@@ -230,44 +348,56 @@ export async function searchAlbumsMultiProvider(
       lastFailure = outcome;
     }
 
-    // If at least one provider responded cleanly with zero relevant matches, return empty results
+    // If any provider failed (even after an earlier provider returned zero relevant matches),
+    // try recovering relevant stale cached results before returning empty or throwing an error.
+    if (firstFailure !== null) {
+      const allowLegacyFallback = !options?.forceOrder && !options?.storefront;
+      const staleResults = await resolveRelevantStaleResults(
+        cleaned,
+        cacheKey,
+        memHit,
+        cacheAdapter,
+        allowLegacyFallback,
+        normalizedQuery,
+      );
+      if (staleResults) {
+        const provider = inferProviderFromResults(staleResults);
+        console.warn(
+          `[Search] Serving relevant stale cached results for "${cleaned}" (${provider}) after fallback failure.`,
+        );
+        return {
+          results: staleResults,
+          cached: true,
+          stale: true,
+          provider,
+          storefront: provider === 'itunes' ? storefront : undefined,
+          fallbackUsed: true,
+          attemptedProviders,
+          responseMs: Date.now() - startedAt,
+        };
+      }
+    }
+
+    // If at least one provider returned cleanly with zero relevant results and no stale hit exists,
+    // return an empty result. Only cache this negative result when NO fallback provider failed.
     if (firstValidEmpty) {
-      if (useCache) {
-        setMemoryEntry(cacheKey, {
+      if (useCache && firstFailure === null) {
+        setMemoryEntry(activeMemCache, cacheKey, {
           provider: firstValidEmpty.provider,
+          storefront,
           fallbackUsed: attemptedProviders.length > 1,
           attemptedProviders,
           results: [],
           expiresAt: Date.now() + MEMORY_EMPTY_CACHE_TTL_MS,
         });
-        void setCachedSearch(cacheKey, [], DB_EMPTY_CACHE_TTL_HOURS);
+        void cacheAdapter.set(cacheKey, [], DB_EMPTY_CACHE_TTL_HOURS);
       }
       return {
         results: [],
         cached: false,
         provider: firstValidEmpty.provider,
-        fallbackUsed: attemptedProviders.length > 1,
-        attemptedProviders,
-        responseMs: Date.now() - startedAt,
-      };
-    }
-
-    // All configured providers failed — fall back to stale cache before throwing an error
-    const staleMem = memHit && memHit.results.length > 0 ? memHit.results : null;
-    const staleDb =
-      staleMem ??
-      (useCache
-        ? (await getStaleCachedSearch(cacheKey)) ??
-          (await getStaleCachedSearch(`rg:${cleaned.toLowerCase()}`))
-        : null);
-    if (staleDb && staleDb.length > 0) {
-      const provider = inferProviderFromResults(staleDb);
-      console.warn(`[Search] Serving stale cached results for "${cleaned}" (${provider}).`);
-      return {
-        results: staleDb,
-        cached: true,
-        provider,
-        fallbackUsed: true,
+        storefront,
+        fallbackUsed: attemptedProviders.length > 1 || firstFailure !== null,
         attemptedProviders,
         responseMs: Date.now() - startedAt,
       };
@@ -277,13 +407,13 @@ export async function searchAlbumsMultiProvider(
   })();
 
   if (useCache) {
-    inFlight.set(cacheKey, job);
+    activeInFlight.set(cacheKey, job);
   }
   try {
     return await job;
   } finally {
     if (useCache) {
-      inFlight.delete(cacheKey);
+      activeInFlight.delete(cacheKey);
     }
   }
 }
@@ -292,11 +422,13 @@ export function getProviderStatuses(): Array<{
   name: MetadataProviderName;
   configured: boolean;
   priority: number;
+  storefront?: string;
 }> {
   const order = getProviderOrder();
   return order.map((name, idx) => ({
     name,
     configured: REGISTRY[name].isConfigured(),
     priority: idx + 1,
+    ...(name === 'itunes' ? { storefront: getItunesStorefront() } : {}),
   }));
 }

@@ -1,73 +1,258 @@
 # DiscLog
 
-A personal gym album diary inspired by Letterboxd — built exclusively for logging albums you listen to during gym visits, tracking attendance streaks (including "None" sessions without music), and exploring long-term listening statistics.
+### Every session leaves a record.
+
+**A personal gym album diary.** Log the albums you listen to during gym sessions, keep track of your attendance, and build a lasting archive of your listening history.
+
+DiscLog is inspired by the personal logging experience of Letterboxd, reimagined for music and gym sessions.
+
+---
+
+## Overview
+
+Not every gym session has a soundtrack. Sometimes there's an album on repeat, sometimes there's a new discovery, and sometimes there's nothing playing at all.
+
+DiscLog gives every session a place in your personal archive.
+
+Whether you're documenting a first listen, revisiting a favourite album, or simply keeping track of your gym attendance, DiscLog brings your sessions and music history together in one place.
 
 ## Features
 
-- **Immediate Guest Mode**: Open and use DiscLog right away without creating an account. Guest sessions and albums persist locally in **IndexedDB** across browser refreshes and restarts.
-- **Optional Account & Cloud Sync**: Sign in anytime in **Settings & Account** to back up and synchronize your diary across devices via PostgreSQL. Existing local guest visits can be safely merged into your account without duplicates or data loss.
-- **Manual logging only**: No Spotify, Last.fm, or automatic playback detection.
-- **With Music & None sessions**: Log one or multiple albums on a gym visit, or record a **None** visit (counts toward attendance and streaks with 0 album logs).
-- **One session per date**: Backdate, edit, add/remove albums, or delete entire sessions with duplicate-submission protection.
-- **Timezone-safe local dates**: All calendar dates and streak calculations operate on pure local `YYYY-MM-DD` strings so dates never drift across UTC offsets or DST transitions.
-- **MusicBrainz & Cover Art Archive proxy**: Server-side rate-limited (~1 req/sec), cached release-group search with automatic artwork fallbacks — works for both guests and signed-in users.
-- **Album Diary & Detail views**: Artwork-focused grid with search, artist filtering, sorting, lazy track-count enrichment, and complete gym listening history.
-- **Calendar & Statistics**: Monthly/yearly attendance grids, music vs. None breakdowns, current & longest streaks, repeat listening rate, and top albums/artists.
-- **Editorial Archive Typography**: Uses variable **Archivo** (expressive wide display headings and condensed grotesk navigation), **Manrope** (body prose), and **Space Mono** with tabular numerals strictly for dates, catalogue indices, and metadata.
-- **PWA & Offline support**: Installable standalone app with service worker asset/artwork caching, local diary caching, and a persistent offline sync queue that replays automatically when reconnected.
+### Your Listening Diary
+- Log one or multiple albums for each gym visit.
+- Record sessions without music using **None**.
+- Browse your complete listening history through an artwork-focused album archive.
+- Search, filter by artist, and sort your collection.
+- Explore individual album details and listening history.
 
-## Architecture & Persistence
+### Gym Attendance
+- Maintain a chronological record of gym visits.
+- Track current and longest attendance streaks.
+- Navigate monthly and yearly attendance calendars.
+- Edit, backdate, or delete sessions.
+- Each date supports one gym session, preventing duplicate entries.
 
-The running application uses:
-- **Frontend**: React 19, TypeScript, Vite, Tailwind CSS v4, Lucide icons, `vite-plugin-pwa`.
-- **Guest Local Storage**: **IndexedDB** (`recordly_guest_db`) with automatic `localStorage` fallback.
-- **Backend**: Express (`server.ts`) serving `/api/*` routes and proxying MusicBrainz searches.
-- **Cloud Database**: Managed **PostgreSQL** (Cloud SQL in AI Studio) accessed via **Drizzle ORM** (`src/db/schema.ts`, `src/db/queries.ts`) for signed-in users.
-- **Authentication (Optional)**: **Firebase Auth** (Google Sign-In pre-configured; Email/Password form included and activates automatically if enabled in Firebase Console). All user-specific cloud API routes cryptographically verify the Firebase ID token.
+### Listening Statistics
+- Explore your listening activity over time.
+- View your most-played albums and artists.
+- Compare music sessions with sessions without music.
+- Track repeat listening rates and attendance patterns.
 
-> A reference SQL migration including optional Supabase Row Level Security policies is also included at `supabase/migrations/001_initial_schema.sql`.
+### Multi-Source Album Search
+DiscLog uses multiple music metadata providers to make album discovery faster and more reliable.
 
-## Environment Variables
+| Provider | Purpose |
+|---|---|
+| Apple iTunes Search API | Primary album search and artwork |
+| MusicBrainz | Fallback metadata and release information |
+| Spotify Web API | Optional search provider when credentials and API access are configured |
+| Cover Art Archive | Additional album artwork source |
 
-Copy `.env.example` to `.env` for local development (AI Studio injects `SQL_*` automatically in this environment):
+Search results are normalized into a consistent format, with provider fallback, caching, request deduplication, and artwork loading handled separately from metadata retrieval.
+
+The application preserves provider-specific album identifiers to keep different catalogue records distinguishable.
+
+### Offline & Cross-Device Experience
+- Installable Progressive Web App (PWA).
+- Guest mode without mandatory account creation.
+- Local diary persistence using IndexedDB.
+- Offline session logging with a synchronization queue.
+- Optional account sign-in and cloud synchronization.
+- Merge existing guest data into an account without duplicate sessions.
+
+### A Personal Archive
+DiscLog is designed around the experience of collecting and revisiting music.
+
+Album artwork takes centre stage, while session dates, catalogue details, and listening statistics help give every entry context.
+
+---
+
+## Screenshots
+
+<!-- Add screenshots here as the interface evolves. -->
+
+---
+
+## Technology Stack
+
+| Layer | Technologies |
+|---|---|
+| Frontend | React 19, TypeScript |
+| Build Tool | Vite |
+| Styling | Tailwind CSS v4 |
+| Icons | Lucide |
+| Backend | Node.js, Express |
+| Database | PostgreSQL |
+| ORM | Drizzle ORM |
+| Local Persistence | IndexedDB |
+| Authentication | Firebase Authentication |
+| Album Metadata | Apple iTunes Search API, MusicBrainz |
+| Artwork | Apple artwork sources, Cover Art Archive |
+| PWA | vite-plugin-pwa, Workbox |
+
+---
+
+## Architecture
+
+DiscLog is designed to support both local-first usage and optional cloud synchronization.
+
+**Guest Mode**
+
+Users can start logging immediately without creating an account. Session and album data are stored locally in IndexedDB and persist across browser restarts.
+
+**Account Mode**
+
+Users can optionally sign in through Firebase Authentication. Their diary can be synchronized across devices using the PostgreSQL backend.
+
+**Album Search**
+
+Search requests are handled through the server-side provider layer. The application supports configurable provider priority, fallback handling, caching, and normalized search results.
+
+**Offline Synchronization**
+
+When offline, changes are stored locally and placed in a synchronization queue. Pending changes are replayed when connectivity returns.
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- Node.js
+- npm
+- PostgreSQL for cloud-backed account functionality
+- Firebase project configuration if authentication is enabled
+
+### Installation
+
+Clone the repository:
+
+```bash
+git clone https://github.com/seshapriyan44/DiscLog.git
+cd DiscLog
+```
+
+Install dependencies:
+
+```bash
+npm install
+```
+
+Create your environment configuration:
+
+```bash
+cp .env.example .env
+```
+
+Configure the required environment variables for your development environment.
+
+### Environment Variables
+
+The following are the main configuration options. Refer to `.env.example` for the complete environment template.
+
+| Variable | Description |
+|---|---|
+| `ITUNES_STOREFRONT` | Apple catalogue storefront. Defaults to `IN`. |
+| `SEARCH_PROVIDER_ORDER` | Search provider priority. |
+| `MUSICBRAINZ_USER_AGENT` | Identifies DiscLog to MusicBrainz. |
+| `SPOTIFY_CLIENT_ID` | Optional Spotify application Client ID. |
+| `SPOTIFY_CLIENT_SECRET` | Optional Spotify application Client Secret. |
+| `SQL_HOST` | PostgreSQL server host. |
+| `SQL_USER` | PostgreSQL username. |
+| `SQL_PASSWORD` | PostgreSQL password. |
+| `SQL_DB_NAME` | Database name. |
+
+Example search configuration:
 
 ```env
-SQL_HOST=
-SQL_USER=
-SQL_PASSWORD=
-SQL_DB_NAME=
-SQL_ADMIN_USER=
-SQL_ADMIN_PASSWORD=
-MUSICBRAINZ_USER_AGENT="DiscLog/1.0.0 (https://disclog.app)"
+ITUNES_STOREFRONT=IN
+SEARCH_PROVIDER_ORDER=itunes,musicbrainz
+MUSICBRAINZ_USER_AGENT="DiscLog/1.0.0 (contact@example.com)"
 ```
 
-## Development & Scripts
+Spotify credentials are optional and must remain server-side. Never commit real credentials or secrets to version control.
+
+### Run Locally
+
+Start the development server:
 
 ```bash
-npm run dev      # Start Express + Vite dev server on port 3000
-npm run build    # Build production frontend bundle to dist/
-npm run start    # Serve production app via server.ts
-npm run lint     # Type-check with TypeScript
-npm test         # Run unit tests for dates, streaks, stats, and offline queue
+npm run dev
 ```
 
-To regenerate the PWA PNG icons (`public/pwa-192x192.png`, `public/pwa-512x512.png`, `public/pwa-maskable-512x512.png`, `public/apple-touch-icon.png`):
+Build the production frontend:
 
 ```bash
-node scripts/generate-icons.mjs
+npm run build
 ```
 
-## Schema Migrations
+Start the production server:
 
-Drizzle schema lives in `src/db/schema.ts`:
-- `profiles`: user identity (`uid`, `email`, `display_name`)
-- `albums`: deduplicated by `musicbrainz_release_group_id`
-- `gym_sessions`: unique `(profile_id, session_date)`
-- `listening_logs`: unique `(gym_session_id, album_id)`; 0 logs = `None` session
-- `album_search_cache`: 24-hour cached MusicBrainz search responses
+```bash
+npm run start
+```
 
-## Deployment
+Run TypeScript checks:
 
-1. Build the frontend bundle: `npm run build`
-2. Ensure the PostgreSQL `SQL_*` environment variables and `firebase-applet-config.json` are configured in your hosting environment.
-3. Start the production server: `npm run start` (listens on `0.0.0.0:${PORT:-3000}`).
+```bash
+npm run lint
+```
+
+Run tests:
+
+```bash
+npm test
+```
+
+---
+
+## Data & Privacy
+
+- Guest data is stored locally in the browser.
+- Account-based data is stored through the cloud backend.
+- Authentication is optional for basic guest usage.
+- API credentials are handled server-side.
+- DiscLog does not automatically detect or monitor music playback.
+- Album logging is entirely manual.
+
+---
+
+## API & Attribution
+
+DiscLog relies on third-party music catalogues and artwork services.
+
+- [Apple iTunes Search API](https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/iTuneSearchAPI/)
+- [MusicBrainz API](https://musicbrainz.org/doc/MusicBrainz_API)
+- [Cover Art Archive](https://coverartarchive.org/)
+- [Spotify Web API](https://developer.spotify.com/documentation/web-api)
+
+Each provider has its own access conditions, rate limits, and attribution requirements. Integrations should comply with the respective provider's terms.
+
+DiscLog is an independent project and is not affiliated with Apple, Spotify, MusicBrainz, or Cover Art Archive.
+
+---
+
+## Roadmap
+
+Potential areas of future development:
+
+- [ ] Public deployment and easier installation.
+- [ ] Further improvements to album search and catalogue matching.
+- [ ] Expanded listening insights and statistics.
+- [ ] Improved cross-device synchronization.
+- [ ] Native application exploration.
+
+---
+
+## Author
+
+**Made by Seshapriyan**
+
+Built as a personal project around two things: music and the sessions that become memories.
+
+---
+
+<p align="center">
+  <strong>DiscLog</strong><br/>
+  <em>Every session leaves a record.</em>
+</p>

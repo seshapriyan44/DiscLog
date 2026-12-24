@@ -171,28 +171,28 @@ function classifySearchError(err: unknown): SearchErrorState {
     }
     if (err.code === 'TIMEOUT' || err.status === 504) {
       return {
-        message: err.message || 'The search request timed out before MusicBrainz responded. Please retry.',
+        message: err.message || 'The album search request timed out. Please retry.',
         code: err.code ?? 'TIMEOUT',
         retryable: true,
       };
     }
     if (err.code === 'UPSTREAM_BUSY' || err.status === 503) {
       return {
-        message: err.message || `MusicBrainz is currently busy.${waitHint}`,
+        message: err.message || `Album search is currently busy.${waitHint}`,
         code: err.code ?? 'UPSTREAM_BUSY',
         retryable: true,
       };
     }
     if (err.code === 'NETWORK_ERROR') {
       return {
-        message: err.message || 'Could not reach MusicBrainz due to a network error. Please retry.',
+        message: err.message || 'Could not reach album search due to a network error. Please retry.',
         code: err.code,
         retryable: true,
       };
     }
     if (err.code === 'UPSTREAM_ERROR' || err.status >= 500) {
       return {
-        message: err.message || 'MusicBrainz returned a server error while searching. Please retry.',
+        message: err.message || 'Album search returned a server error. Please retry.',
         code: err.code ?? 'UPSTREAM_ERROR',
         retryable: true,
       };
@@ -673,7 +673,7 @@ export const LogSessionView: React.FC<LogSessionViewProps> = ({
 
             {selectedAlbums.length === 0 ? (
               <div className="border border-dashed border-[#F0EDE6]/[0.14] px-4 py-7 text-center text-xs text-[#9B9991]">
-                Search MusicBrainz or select from your diary contact sheet below.
+                Search albums or select from your diary contact sheet below.
               </div>
             ) : (
               <ul className="divide-y divide-[#F0EDE6]/[0.08] border-b border-[#F0EDE6]/[0.12]">
@@ -723,13 +723,13 @@ export const LogSessionView: React.FC<LogSessionViewProps> = ({
             )}
           </div>
 
-          {/* MusicBrainz search */}
+          {/* Album search */}
           <div className="space-y-3">
             <label
               htmlFor="mb-search"
               className="type-condensed block text-xs font-semibold text-[#9B9991]"
             >
-              Search MusicBrainz catalogue
+              Search album catalogue
             </label>
             <div className="relative">
               <Search className="pointer-events-none absolute left-0 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6C6B64]" />
