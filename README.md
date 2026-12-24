@@ -71,7 +71,7 @@ Album artwork takes centre stage, while session dates, catalogue details, and li
 
 ![DiscLog Home screen showing The gym listening archive, latest listen card for Kiss Land by The Weeknd, and attendance stats](public/assets/aistudio/image_d143442b.png)
 
-*Home view — latest gym listen with the partially exposed vinyl sleeve, quick logging actions, and attendance summary.*
+*Home view - latest gym listen with the partially exposed vinyl sleeve, quick logging actions, and attendance summary.*
 
 ---
 
