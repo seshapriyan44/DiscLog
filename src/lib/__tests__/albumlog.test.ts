@@ -34,6 +34,12 @@ import {
   type SearchCacheAdapter,
 } from '../../server/providers/orchestrator.ts';
 import { MusicBrainzError } from '../../server/musicbrainz.ts';
+import {
+  DEFAULT_ALLOWED_CORS_ORIGINS,
+  getAllowedCorsOrigins,
+  isAllowedCorsOrigin,
+} from '../../server/cors.ts';
+import { normalizeApiBaseUrl, resolveApiUrl } from '../apiBase.ts';
 import type { MetadataProvider } from '../../server/providers/types.ts';
 import type {
   AlbumRecord,
@@ -913,6 +919,46 @@ test('Orchestrator preserves retry error when all providers fail, caches clean e
   assert.equal(r1.results[0].title, 'Kiss Land');
   assert.equal(r2.results[0].title, 'Kiss Land');
 });
+
+test('resolveApiUrl preserves same-origin web paths and prefixes Android backend URL safely', () => {
+  assert.equal(resolveApiUrl('/api/health', ''), '/api/health');
+  assert.equal(resolveApiUrl('/api/search/albums?q=Roja', ''), '/api/search/albums?q=Roja');
+  assert.equal(
+    resolveApiUrl('/api/health', 'https://disclog.ai.studio/'),
+    'https://disclog.ai.studio/api/health',
+  );
+  assert.equal(
+    resolveApiUrl('api/sessions', 'https://disclog.ai.studio///'),
+    'https://disclog.ai.studio/api/sessions',
+  );
+  // Reject unsafe schemes
+  assert.equal(normalizeApiBaseUrl('javascript:alert(1)'), '');
+  assert.equal(normalizeApiBaseUrl('http://insecure.example.com'), '');
+  assert.equal(normalizeApiBaseUrl('http://localhost:3000'), 'http://localhost:3000');
+  // Preserve already-absolute URLs
+  assert.equal(
+    resolveApiUrl('https://disclog.ai.studio/api/health', 'https://other.example.com'),
+    'https://disclog.ai.studio/api/health',
+  );
+});
+
+test('Scoped CORS allowlist allows Capacitor Android origin only and rejects wildcards or arbitrary origins', () => {
+  assert.deepEqual(DEFAULT_ALLOWED_CORS_ORIGINS, ['https://localhost']);
+  assert.deepEqual(getAllowedCorsOrigins(undefined), ['https://localhost']);
+  assert.deepEqual(getAllowedCorsOrigins('*'), ['https://localhost']);
+  assert.deepEqual(
+    getAllowedCorsOrigins('https://localhost, *, https://staging.example.com/'),
+    ['https://localhost', 'https://staging.example.com'],
+  );
+
+  assert.equal(isAllowedCorsOrigin('https://localhost', DEFAULT_ALLOWED_CORS_ORIGINS), true);
+  assert.equal(isAllowedCorsOrigin('https://localhost/', DEFAULT_ALLOWED_CORS_ORIGINS), true);
+  assert.equal(isAllowedCorsOrigin('https://evil.example.com', DEFAULT_ALLOWED_CORS_ORIGINS), false);
+  assert.equal(isAllowedCorsOrigin('http://localhost', DEFAULT_ALLOWED_CORS_ORIGINS), false);
+  assert.equal(isAllowedCorsOrigin('*', DEFAULT_ALLOWED_CORS_ORIGINS), false);
+  assert.equal(isAllowedCorsOrigin(undefined, DEFAULT_ALLOWED_CORS_ORIGINS), false);
+});
+
 
 
 

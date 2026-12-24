@@ -9,6 +9,7 @@ import {
   parseAlbumSource,
 } from '../lib/artwork.ts';
 import { formatDisplayDate, getReleaseYear } from '../lib/date.ts';
+import { isNativePlatform, openExternalUrl } from '../lib/native.ts';
 import type { ArtworkLoadInfo } from './AlbumArtwork.tsx';
 import { VinylAlbum } from './VinylAlbum.tsx';
 import { ReplaceArtworkModal } from './ReplaceArtworkModal.tsx';
@@ -265,6 +266,12 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
                     href={albumSource.externalUrl}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={(e) => {
+                      if (isNativePlatform() && albumSource.externalUrl) {
+                        e.preventDefault();
+                        void openExternalUrl(albumSource.externalUrl);
+                      }
+                    }}
                     className="inline-flex items-center gap-1 transition-colors hover:text-[#C9F23D]"
                   >
                     <span>{albumSource.label}</span>

@@ -140,7 +140,8 @@ export const AppShell: React.FC<AppShellProps> = ({
       </header>
 
       {/* Mobile & Tablet Compact Top Bar */}
-      <header className="sticky top-0 z-30 flex h-[52px] items-center justify-between gap-4 border-b border-[#F0EDE6]/[0.12] bg-[#0B0B0A]/96 px-4 lg:hidden">
+      <header className="sticky top-0 z-30 border-b border-[#F0EDE6]/[0.12] bg-[#0B0B0A]/96 pt-safe lg:hidden">
+        <div className="flex h-[52px] items-center justify-between gap-4 px-4">
         <button
           type="button"
           onClick={() => onNavigate('home')}
@@ -189,6 +190,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           >
             <Settings className="h-4 w-4" strokeWidth={1.75} />
           </button>
+        </div>
         </div>
       </header>
 

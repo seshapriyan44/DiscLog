@@ -7,6 +7,7 @@ import type {
   ProfileRecord,
 } from '../types.ts';
 import { authFetch } from './firebase.ts';
+import { resolveApiUrl } from './apiBase.ts';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -126,7 +127,7 @@ export async function searchAlbumsApi(
   query: string,
   signal?: AbortSignal,
 ): Promise<AlbumSearchResponse> {
-  const url = `/api/search/albums?q=${encodeURIComponent(query)}`;
+  const url = resolveApiUrl(`/api/search/albums?q=${encodeURIComponent(query)}`);
   const res = await fetch(url, { signal });
   return await parseJsonOrThrow<AlbumSearchResponse>(
     res,
@@ -141,7 +142,7 @@ export async function fetchReleaseGroupDetailsApi(rgid: string): Promise<{
   releaseDate: string | null;
   artworkUrl: string;
 }> {
-  const res = await fetch(`/api/musicbrainz/release-group/${encodeURIComponent(rgid)}`);
+  const res = await fetch(resolveApiUrl(`/api/musicbrainz/release-group/${encodeURIComponent(rgid)}`));
   const data = await parseJsonOrThrow<{
     details: {
       musicbrainzReleaseGroupId: string;

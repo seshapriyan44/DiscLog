@@ -34,6 +34,7 @@ import {
   isValidAlbumKey,
 } from './src/lib/artwork.ts';
 import { isValidDateStr } from './src/lib/date.ts';
+import { createScopedCorsMiddleware } from './src/server/cors.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -132,6 +133,7 @@ async function startServer() {
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '2mb' }));
+  app.use('/api', createScopedCorsMiddleware());
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });

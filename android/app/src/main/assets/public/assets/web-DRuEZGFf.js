@@ -1,0 +1,1 @@
+import{t}from"./index-BXvv4-Nv.js";var e=class extends t{async show(t){}async hide(t){}};export{e as SplashScreenWeb};

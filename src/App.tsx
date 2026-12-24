@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { App as CapApp } from '@capacitor/app';
+import type { PluginListenerHandle } from '@capacitor/core';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { CloudUpload, Loader2 } from 'lucide-react';
 import { auth, logOut } from './lib/firebase.ts';
+import { configureNativeChrome, isNativePlatform } from './lib/native.ts';
 import {
   ApiError,
   deleteSessionApi,
@@ -838,6 +841,55 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleLogDate]);
+
+  // Configure Android status bar and hide splash screen once initial boot resolves
+  useEffect(() => {
+    if (guestLoaded || authReady) {
+      void configureNativeChrome();
+    }
+  }, [guestLoaded, authReady]);
+
+  // Android hardware / gesture back-button handling via Capacitor App plugin
+  useEffect(() => {
+    if (!isNativePlatform()) return;
+    let active = true;
+    let handle: PluginListenerHandle | null = null;
+
+    void CapApp.addListener('backButton', () => {
+      if (settingsOpen) {
+        setSettingsOpen(false);
+        return;
+      }
+      if (activeView === 'album') {
+        setActiveView('diary');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      if (activeView !== 'home') {
+        setActiveView('home');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      void CapApp.exitApp();
+    })
+      .then((listener) => {
+        if (!active) {
+          void listener.remove();
+        } else {
+          handle = listener;
+        }
+      })
+      .catch(() => {
+        // Non-fatal
+      });
+
+    return () => {
+      active = false;
+      if (handle) {
+        void handle.remove();
+      }
+    };
+  }, [settingsOpen, activeView]);
 
   // Brief non-blocking boot only until IndexedDB & initial auth check resolve
   if (!guestLoaded && !authReady) {
