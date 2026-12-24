@@ -3,6 +3,7 @@
   "appId": "1:54492226183:web:e2f1f235c8dadaada6ce22",
   "apiKey": "AIzaSyCTZR0Go8unkIaCyb3wYxDkyR86fYSzI34",
   "authDomain": "groovy-source-7drm3.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-disclog-a1fba1d5-41d3-41cd-81f4-ea86bed49a41",
   "storageBucket": "groovy-source-7drm3.firebasestorage.app",
   "messagingSenderId": "54492226183",
   "measurementId": "",
