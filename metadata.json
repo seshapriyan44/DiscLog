@@ -1,0 +1,6 @@
+{
+  "name": "Recordly",
+  "description": "A personal album diary inspired by Letterboxd for tracking albums heard during gym visits, attendance streaks, and long-term listening statistics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

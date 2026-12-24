@@ -1,0 +1,589 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Archivo", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Space Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-ink: #0B0B0A;
+  --color-surface: #121210;
+  --color-raised: #1A1A17;
+  --color-paper: #F0EDE6;
+  --color-silver: #9B9991;
+  --color-ash: #6C6B64;
+  --color-acid: #C9F23D;
+  --color-acid-hover: #D8FA5E;
+  --color-rule: rgba(240, 237, 230, 0.11);
+  --color-rule-strong: rgba(240, 237, 230, 0.22);
+}
+
+@layer base {
+  html {
+    background-color: var(--color-ink);
+    color: var(--color-paper);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-tap-highlight-color: transparent;
+    color-scheme: dark;
+  }
+
+  body {
+    overflow-x: hidden;
+    min-height: 100dvh;
+    background-color: var(--color-ink);
+    color: var(--color-paper);
+    letter-spacing: 0.004em;
+    position: relative;
+  }
+
+  /* Subtle archival heavyweight paper grain */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 90;
+    opacity: 0.028;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-repeat: repeat;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  button, a, input, select, textarea {
+    outline-color: var(--color-acid);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-acid);
+    outline-offset: 2px;
+  }
+
+  input[type="date"]::-webkit-calendar-picker-indicator {
+    filter: invert(0.85) sepia(0.08);
+    cursor: pointer;
+  }
+}
+
+/* Expressive Archivo width presets for editorial hierarchy */
+.type-display {
+  font-family: var(--font-display);
+  font-variation-settings: "wdth" 106;
+  letter-spacing: -0.032em;
+}
+
+.type-condensed {
+  font-family: var(--font-display);
+  font-variation-settings: "wdth" 82;
+  letter-spacing: 0.02em;
+}
+
+/* Subtle archival page transition (fade + slight vertical lift) */
+@keyframes archiveEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.archive-enter {
+  animation: archiveEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Subtle album detail entrance */
+@keyframes detailEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.detail-enter {
+  animation: detailEnter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Subtle shimmer for artwork loading placeholders */
+@keyframes sleeveShimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.sleeve-loading {
+  background: linear-gradient(
+    110deg,
+    rgba(240, 237, 230, 0.02) 25%,
+    rgba(240, 237, 230, 0.065) 50%,
+    rgba(240, 237, 230, 0.02) 75%
+  );
+  background-size: 200% 100%;
+  animation: sleeveShimmer 1.6s ease-in-out infinite;
+}
+
+/* ================================================================
+   Signature DiscLog Vinyl Record System (CSS-only, GPU-light)
+   ================================================================ */
+@keyframes vinylSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.vinyl-album {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  isolation: isolate;
+}
+
+.vinyl-sleeve {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  transform: translate3d(0, 0, 0) scale(1);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.36);
+  transition:
+    transform 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 340ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Clear polyethylene protective outer vinyl sleeve */
+.vinyl-poly-sleeve {
+  position: absolute;
+  inset: -1px;
+  z-index: 3;
+  pointer-events: none;
+  opacity: 0.88;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  border-left: 1px solid rgba(255, 255, 255, 0.13);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.11);
+  border-right: 1px solid rgba(255, 255, 255, 0.22);
+  background:
+    /* Subtle diagonal overhead reflection across the clear film */
+    linear-gradient(
+      122deg,
+      rgba(255, 255, 255, 0.065) 0%,
+      rgba(255, 255, 255, 0.015) 16%,
+      transparent 26%,
+      transparent 54%,
+      rgba(255, 255, 255, 0.05) 59%,
+      rgba(255, 255, 255, 0.012) 65%,
+      transparent 72%
+    ),
+    /* Whisper of a top-left folded poly edge catching light */
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.08) 0%,
+      rgba(255, 255, 255, 0.015) 7%,
+      transparent 16%
+    ),
+    /* Slight inner shadow near right jacket opening */
+    linear-gradient(
+      270deg,
+      rgba(255, 255, 255, 0.06) 0%,
+      rgba(0, 0, 0, 0.12) 2%,
+      transparent 8%
+    );
+  box-shadow:
+    inset 1px 1px 0 rgba(255, 255, 255, 0.08),
+    inset -2px 0 4px -2px rgba(0, 0, 0, 0.35);
+  transition: opacity 280ms ease;
+}
+
+/* Delicate right-side open flap seam hint where the LP emerges */
+.vinyl-poly-sleeve::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 2px;
+  width: 1px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(255, 255, 255, 0.06) 24%,
+    rgba(255, 255, 255, 0.14) 55%,
+    rgba(255, 255, 255, 0.05) 84%,
+    rgba(255, 255, 255, 0.2) 100%
+  );
+  opacity: 0.55;
+}
+
+/* Slight left-side cardboard spine crease detail */
+.vinyl-poly-sleeve::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.07);
+  opacity: 0.7;
+}
+
+/* Disc always rests ~13% exposed behind the right edge of the sleeve (stationary) */
+.vinyl-disc-slot {
+  position: absolute;
+  top: 3.5%;
+  bottom: 3.5%;
+  right: 0;
+  width: 93%;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 1;
+  transform: translate3d(13%, 0, 0) scale(0.99);
+  transition: transform 480ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vinyl-disc {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 9999px;
+  overflow: hidden;
+  background: #0d0d0c;
+  box-shadow:
+    inset 0 0 0 1px rgba(240, 237, 230, 0.16),
+    0 10px 24px rgba(0, 0, 0, 0.58);
+}
+
+/* Rotating vinyl platter: grooves, deadwax, centre label & micro-index notch */
+.vinyl-spin-layer {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(
+      circle at center,
+      #191916 0%,
+      #191916 33%,
+      rgba(240, 237, 230, 0.17) 33.4%,
+      #0f0f0d 34%,
+      #0f0f0d 41.5%,
+      rgba(255, 255, 255, 0.055) 42%,
+      rgba(0, 0, 0, 0) 42.6%
+    ),
+    repeating-radial-gradient(
+      circle at center,
+      rgba(240, 237, 230, 0.06) 0px,
+      rgba(240, 237, 230, 0.06) 1px,
+      rgba(8, 8, 7, 0.94) 1px,
+      rgba(8, 8, 7, 0.94) 3px
+    ),
+    #0c0c0b;
+}
+
+/* Stationary specular light reflections across vinyl grooves */
+.vinyl-disc::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: conic-gradient(
+    from 28deg,
+    rgba(255, 255, 255, 0.15) 0deg 18deg,
+    transparent 38deg 145deg,
+    rgba(255, 255, 255, 0.095) 172deg 196deg,
+    transparent 218deg 332deg,
+    rgba(255, 255, 255, 0.15) 354deg 360deg
+  );
+  mix-blend-mode: screen;
+}
+
+/* Subtle outer vinyl lip rim */
+.vinyl-disc::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: 9999px;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 2px rgba(20, 20, 18, 0.9),
+    inset 0 0 0 3px rgba(240, 237, 230, 0.1);
+}
+
+.vinyl-label {
+  position: relative;
+  z-index: 2;
+  width: 34%;
+  height: 34%;
+  border-radius: 9999px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(circle at center, #141411 0 58%, #c9f23d 59% 64%, #181815 65% 100%);
+  border: 1px solid rgba(240, 237, 230, 0.22);
+  box-shadow: 0 0 0 2px rgba(11, 11, 10, 0.85);
+}
+
+.vinyl-label-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 9999px;
+  filter: contrast(1.04) saturate(1.05);
+}
+
+/* Crisp center spindle hole */
+.vinyl-spindle {
+  position: absolute;
+  z-index: 5;
+  width: 19%;
+  height: 19%;
+  border-radius: 9999px;
+  background: #0b0b0a;
+  box-shadow:
+    0 0 0 1px rgba(240, 237, 230, 0.28),
+    inset 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+
+/* Subtle index groove dot so rotation is visibly tactile even on solid artwork */
+.vinyl-label-pip {
+  position: absolute;
+  top: 12%;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  background: #c9f23d;
+  transform: translateX(-50%);
+  z-index: 4;
+  box-shadow: 0 0 4px rgba(11, 11, 10, 0.8);
+}
+
+/* Active stacking so a pulled-out vinyl always glides above neighboring cards */
+.vinyl-card {
+  position: relative;
+  z-index: 1;
+}
+
+.vinyl-card--revealed {
+  z-index: 20;
+}
+
+/* Card variant: revealed via explicit toggle (touch/tablet/keyboard) */
+.vinyl-album--revealed .vinyl-sleeve {
+  transform: translate3d(0, -2px, 0) scale(1.018);
+  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.56);
+}
+
+.vinyl-album--revealed .vinyl-poly-sleeve {
+  opacity: 1;
+}
+
+.vinyl-album--revealed .vinyl-disc-slot {
+  transform: translate3d(40%, 0, 0) scale(1);
+}
+
+.vinyl-album--revealed.vinyl-album--spinning .vinyl-spin-layer {
+  animation: vinylSpin 14s linear infinite;
+}
+
+/* Card variant: smooth desktop hover reveal (fine pointer only) */
+@media (hover: hover) and (pointer: fine) {
+  .vinyl-card:hover,
+  .vinyl-card:focus-within {
+    z-index: 20;
+  }
+
+  .vinyl-card:hover .vinyl-album--interactive .vinyl-sleeve,
+  .vinyl-album--interactive:hover .vinyl-sleeve {
+    transform: translate3d(0, -2px, 0) scale(1.018);
+    box-shadow: 0 14px 28px rgba(0, 0, 0, 0.56);
+  }
+
+  .vinyl-card:hover .vinyl-album--interactive .vinyl-poly-sleeve,
+  .vinyl-album--interactive:hover .vinyl-poly-sleeve {
+    opacity: 1;
+  }
+
+  .vinyl-card:hover .vinyl-album--interactive .vinyl-disc-slot,
+  .vinyl-album--interactive:hover .vinyl-disc-slot {
+    transform: translate3d(40%, 0, 0) scale(1);
+  }
+
+  .vinyl-card:hover .vinyl-album--interactive .vinyl-spin-layer,
+  .vinyl-album--interactive:hover .vinyl-spin-layer {
+    animation: vinylSpin 14s linear infinite;
+  }
+}
+
+/* Detail variant: starts slightly peeked, slides further out smoothly on entry, rotates slowly while visible */
+.vinyl-album--detail .vinyl-sleeve {
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.6);
+}
+
+.vinyl-album--detail .vinyl-disc-slot {
+  opacity: 1;
+  transform: translate3d(13%, 0, 0) scale(0.99);
+  transition: transform 680ms cubic-bezier(0.22, 1, 0.36, 1) 80ms;
+}
+
+.vinyl-album--detail.vinyl-album--entered .vinyl-disc-slot {
+  transform: translate3d(42%, 0, 0) scale(1);
+}
+
+.vinyl-album--detail.vinyl-album--spinning .vinyl-spin-layer {
+  animation: vinylSpin 18s linear infinite;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .vinyl-album--detail.vinyl-album--entered:hover .vinyl-disc-slot {
+    transform: translate3d(48%, 0, 0) scale(1);
+    transition-delay: 0ms;
+    transition-duration: 380ms;
+  }
+
+  .vinyl-album--detail:hover .vinyl-sleeve {
+    transform: translate3d(-2px, -2px, 0) scale(1.012);
+  }
+}
+
+/* Unobtrusive 44x44 accessible vinyl toggle button (always visible on touch/hybrid, subtle on desktop hover/focus) */
+.vinyl-toggle-btn {
+  opacity: 0.92;
+  transition:
+    opacity 200ms ease,
+    border-color 200ms ease,
+    color 200ms ease,
+    background-color 200ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .vinyl-toggle-btn {
+    opacity: 0.68;
+  }
+
+  .vinyl-card:hover .vinyl-toggle-btn,
+  .vinyl-toggle-btn:hover,
+  .vinyl-toggle-btn:focus-visible,
+  .vinyl-card--revealed .vinyl-toggle-btn {
+    opacity: 1;
+  }
+}
+
+/* Subtle vinyl-inspired loader spin */
+.vinyl-loader-spin {
+  animation: vinylSpin 1.35s linear infinite;
+}
+
+/* Subtle calendar selection transition */
+@keyframes daySelect {
+  from {
+    opacity: 0.4;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.day-select-in {
+  animation: daySelect 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle viewport Settings modal/drawer entrance */
+@keyframes settingsBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes settingsPanelIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.settings-backdrop-in {
+  animation: settingsBackdropIn 180ms ease-out both;
+}
+
+.settings-panel-in {
+  animation: settingsPanelIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .vinyl-album--revealed .vinyl-spin-layer,
+  .vinyl-card:hover .vinyl-album--interactive .vinyl-spin-layer,
+  .vinyl-album--interactive:hover .vinyl-spin-layer,
+  .vinyl-album--detail.vinyl-album--spinning .vinyl-spin-layer,
+  .vinyl-loader-spin {
+    animation: none !important;
+  }
+
+  .vinyl-album--revealed .vinyl-disc-slot,
+  .vinyl-card:hover .vinyl-album--interactive .vinyl-disc-slot,
+  .vinyl-album--interactive:hover .vinyl-disc-slot,
+  .vinyl-album--detail .vinyl-disc-slot,
+  .vinyl-album--detail.vinyl-album--entered .vinyl-disc-slot,
+  .vinyl-album--detail.vinyl-album--entered:hover .vinyl-disc-slot {
+    transform: translate3d(13%, 0, 0) scale(0.99) !important;
+    transition: none !important;
+  }
+
+  .vinyl-album--revealed .vinyl-sleeve,
+  .vinyl-card:hover .vinyl-album--interactive .vinyl-sleeve,
+  .vinyl-album--interactive:hover .vinyl-sleeve,
+  .vinyl-album--detail:hover .vinyl-sleeve {
+    transform: none !important;
+    transition: none !important;
+  }
+}

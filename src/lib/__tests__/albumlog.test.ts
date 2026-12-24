@@ -1,0 +1,574 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  addDaysToDateStr,
+  buildMonthGrid,
+  diffDays,
+  isValidDateStr,
+} from '../date.ts';
+import { buildDiaryAlbums, calculateStats, calculateStreaks } from '../stats.ts';
+import { applyPendingQueue, reduceMutationQueue } from '../offline.ts';
+import { planGuestMigration } from '../migration.ts';
+import {
+  formatResolutionLabel,
+  getArtworkCandidates,
+  isCustomArtworkDataUrl,
+  isSafeArtworkUrl,
+  isValidAlbumKey,
+  parseAlbumSource,
+  upgradeCoverArtUrl,
+  upgradeItunesArtworkUrl,
+} from '../artwork.ts';
+import {
+  hasRelevantResult,
+  normalizeMatchText,
+  rankAndDeduplicateResults,
+} from '../../server/providers/matching.ts';
+import type { AlbumRecord, GymSessionRecord, MusicBrainzSearchResult, PendingMutation } from '../../types.ts';
+
+function makeAlbum(id: number, rgId: string, title: string, artistName: string, year = '2020'): AlbumRecord {
+  return {
+    id,
+    musicbrainzReleaseGroupId: rgId,
+    musicbrainzReleaseId: null,
+    title,
+    artistName,
+    releaseDate: `${year}-01-01`,
+    artworkUrl: null,
+    trackCount: 10,
+    primaryType: 'Album',
+    createdAt: '2026-12-23T00:00:00.000Z',
+  };
+}
+
+function makeSession(id: number, sessionDate: string, albums: AlbumRecord[]): GymSessionRecord {
+  return {
+    id,
+    profileId: 1,
+    sessionDate,
+    createdAt: `${sessionDate}T10:00:00.000Z`,
+    updatedAt: `${sessionDate}T10:00:00.000Z`,
+    logs: albums.map((album, idx) => ({
+      id: id * 100 + idx,
+      gymSessionId: id,
+      albumId: album.id,
+      sortOrder: idx,
+      createdAt: `${sessionDate}T10:00:00.000Z`,
+      album,
+    })),
+  };
+}
+
+test('Prompt canonical example: Dec 24 (3 albums), Dec 25 (None), Dec 26 (no session)', () => {
+  const a1 = makeAlbum(1, 'rg-1', 'Discovery', 'Daft Punk', '2001');
+  const a2 = makeAlbum(2, 'rg-2', 'Blonde', 'Frank Ocean', '2016');
+  const a3 = makeAlbum(3, 'rg-3', 'Currents', 'Tame Impala', '2015');
+
+  const sessions: GymSessionRecord[] = [
+    makeSession(1, '2026-12-24', [a1, a2, a3]),
+    makeSession(2, '2026-12-25', []), // None session
+    // Dec 26 has no session
+  ];
+
+  const stats = calculateStats(sessions, '2026-12-26');
+  assert.equal(stats.totalGymVisits, 2);
+  assert.equal(stats.musicVisits, 1);
+  assert.equal(stats.noneVisits, 1);
+  assert.equal(stats.totalAlbumLogs, 3);
+  assert.equal(stats.uniqueAlbums, 3);
+  assert.equal(stats.uniqueArtists, 3);
+  // Streak is active on Dec 26 because Dec 25 (None!) was yesterday
+  assert.equal(stats.currentStreak, 2);
+  assert.equal(stats.longestStreak, 2);
+});
+
+test('Same album logged across multiple dates counts as multiple logs, 1 unique album', () => {
+  const a1 = makeAlbum(1, 'rg-1', 'In Rainbows', 'Radiohead', '2007');
+  const a2 = makeAlbum(2, 'rg-2', 'Kid A', 'Radiohead', '2000');
+
+  const sessions = [
+    makeSession(1, '2026-12-20', [a1]),
+    makeSession(2, '2026-12-22', [a1, a2]),
+    makeSession(3, '2026-12-23', [a1]),
+  ];
+
+  const stats = calculateStats(sessions, '2026-12-23');
+  assert.equal(stats.totalGymVisits, 3);
+  assert.equal(stats.totalAlbumLogs, 4);
+  assert.equal(stats.uniqueAlbums, 2);
+  assert.equal(stats.uniqueArtists, 1);
+  assert.equal(stats.repeatStats.albumsLoggedMultiple, 1);
+  assert.equal(stats.repeatStats.albumsLoggedThreePlus, 1);
+  assert.equal(stats.repeatStats.totalRepeatLogs, 2);
+  assert.equal(stats.repeatStats.repeatRatePercent, 50);
+
+  const diary = buildDiaryAlbums(sessions);
+  assert.equal(diary[0].album.title, 'In Rainbows');
+  assert.equal(diary[0].logCount, 3);
+  assert.deepEqual(diary[0].dates, ['2026-12-23', '2026-12-22', '2026-12-20']);
+});
+
+test('None sessions count toward attendance streaks and break only on missing dates', () => {
+  const streak = calculateStreaks(
+    ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-10', '2026-12-11', '2026-12-12'],
+    '2026-12-12',
+  );
+  assert.equal(streak.longestStreak, 4);
+  assert.equal(streak.longestStreakStart, '2026-12-01');
+  assert.equal(streak.longestStreakEnd, '2026-12-04');
+  assert.equal(streak.currentStreak, 3);
+  assert.equal(streak.currentStreakStart, '2026-12-10');
+  assert.equal(streak.currentStreakEnd, '2026-12-12');
+
+  // If today and yesterday are both absent, current streak resets to 0
+  const broken = calculateStreaks(['2026-12-10', '2026-12-11'], '2026-12-13');
+  assert.equal(broken.currentStreak, 0);
+  assert.equal(broken.longestStreak, 2);
+});
+
+test('Date arithmetic avoids UTC/DST shifts across month and leap-year boundaries', () => {
+  assert.equal(isValidDateStr('2024-02-29'), true);
+  assert.equal(isValidDateStr('2026-02-29'), false);
+  assert.equal(addDaysToDateStr('2026-12-31', 1), '2027-01-01');
+  assert.equal(addDaysToDateStr('2026-01-01', -1), '2025-12-31');
+  assert.equal(addDaysToDateStr('2024-02-28', 1), '2024-02-29');
+  assert.equal(diffDays('2026-03-10', '2026-03-07'), 3); // crosses US DST spring-forward cleanly
+  const grid = buildMonthGrid(2026, 12);
+  assert.equal(grid.length % 7, 0);
+  assert.ok(grid.some((c) => c.dateStr === '2026-12-25' && c.inMonth));
+});
+
+test('Offline queue applies pending edits, None sessions, and deletions deterministically', () => {
+  const a1 = makeAlbum(1, 'rg-1', 'Discovery', 'Daft Punk', '2001');
+  const base = [makeSession(1, '2026-12-20', [a1])];
+  const queue: PendingMutation[] = [
+    {
+      id: 'm1',
+      type: 'upsert_session',
+      sessionDate: '2026-12-21',
+      createdAt: '2026-12-21T10:00:00.000Z',
+      payload: { mode: 'none', albums: [] },
+    },
+    {
+      id: 'm2',
+      type: 'upsert_session',
+      sessionDate: '2026-12-22',
+      createdAt: '2026-12-22T10:00:00.000Z',
+      payload: {
+        mode: 'music',
+        albums: [
+          {
+            musicbrainzReleaseGroupId: 'rg-1',
+            title: 'Discovery',
+            artistName: 'Daft Punk',
+          },
+          // Intentional duplicate inside same session must be deduplicated
+          {
+            musicbrainzReleaseGroupId: 'rg-1',
+            title: 'Discovery',
+            artistName: 'Daft Punk',
+          },
+        ],
+      },
+    },
+    {
+      id: 'm3',
+      type: 'delete_session',
+      sessionDate: '2026-12-20',
+      createdAt: '2026-12-22T11:00:00.000Z',
+    },
+  ];
+
+  const merged = applyPendingQueue(base, queue);
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0].sessionDate, '2026-12-22');
+  assert.equal(merged[0].logs.length, 1);
+  assert.equal(merged[0].pendingSync, true);
+  assert.equal(merged[1].sessionDate, '2026-12-21');
+  assert.equal(merged[1].logs.length, 0);
+  assert.equal(merged[1].pendingSync, true);
+});
+
+test('Guest-to-account migration creates new dates, merges overlapping albums without duplicates, and skips identical sessions', () => {
+  const a1 = makeAlbum(1, 'rg-1', 'Discovery', 'Daft Punk', '2001');
+  const a2 = makeAlbum(2, 'rg-2', 'Blonde', 'Frank Ocean', '2016');
+  const a3 = makeAlbum(3, 'rg-3', 'Currents', 'Tame Impala', '2015');
+
+  const guest: GymSessionRecord[] = [
+    makeSession(1, '2026-12-20', [a1]), // identical to cloud -> skip
+    makeSession(2, '2026-12-21', [a1, a2]), // overlaps with cloud [a1] -> merge [a1, a2]
+    makeSession(3, '2026-12-22', []), // None session only in guest -> create as None
+    makeSession(4, '2026-12-23', [a3]), // music session only in guest -> create
+  ];
+
+  const cloud: GymSessionRecord[] = [
+    makeSession(10, '2026-12-20', [a1]),
+    makeSession(11, '2026-12-21', [a1]),
+  ];
+
+  const plan = planGuestMigration(guest, cloud);
+  assert.equal(plan.newDatesCount, 2);
+  assert.equal(plan.mergedDatesCount, 1);
+  assert.equal(plan.skippedIdenticalCount, 1);
+  assert.equal(plan.toUploadCount, 3);
+
+  const byDate = new Map(plan.actions.map((a) => [a.sessionDate, a]));
+  assert.equal(byDate.get('2026-12-20')?.kind, 'skip_identical');
+  assert.equal(byDate.get('2026-12-21')?.kind, 'merge');
+  assert.equal(byDate.get('2026-12-21')?.albums.length, 2);
+  assert.deepEqual(
+    byDate.get('2026-12-21')?.albums.map((a) => a.musicbrainzReleaseGroupId),
+    ['rg-1', 'rg-2'],
+  );
+  assert.equal(byDate.get('2026-12-22')?.kind, 'create');
+  assert.equal(byDate.get('2026-12-22')?.mode, 'none');
+  assert.equal(byDate.get('2026-12-22')?.albums.length, 0);
+  assert.equal(byDate.get('2026-12-23')?.kind, 'create');
+  assert.equal(byDate.get('2026-12-23')?.mode, 'music');
+  assert.equal(byDate.get('2026-12-23')?.albums.length, 1);
+});
+
+test('Artwork URL upgrade prefers 1200px, preserves custom data URLs, and builds safe fallback order', () => {
+  const rgId = 'fc023a2d-7ddb-3911-9ee8-a819a5fae4f1';
+  const relId = '30649153-1500-410f-9ecc-0199647f6d88';
+  const legacyUrl = `https://coverartarchive.org/release-group/${rgId}/front-500`;
+  const upgraded = upgradeCoverArtUrl(legacyUrl, '1200');
+  assert.equal(upgraded, `https://coverartarchive.org/release-group/${rgId}/front-1200`);
+
+  const legacy250 = `https://coverartarchive.org/release-group/${rgId}/front-250`;
+  assert.equal(
+    upgradeCoverArtUrl(legacy250, '1200'),
+    `https://coverartarchive.org/release-group/${rgId}/front-1200`,
+  );
+
+  const candidates = getArtworkCandidates({
+    artworkUrl: legacyUrl,
+    releaseGroupId: rgId,
+    releaseId: relId,
+    preferSize: '1200',
+  });
+  assert.deepEqual(candidates, [
+    `https://coverartarchive.org/release-group/${rgId}/front-1200`,
+    `https://coverartarchive.org/release/${relId}/front-1200`,
+    `https://coverartarchive.org/release-group/${rgId}/front`,
+    `https://coverartarchive.org/release/${relId}/front`,
+    `https://coverartarchive.org/release-group/${rgId}/front-500`,
+    `https://coverartarchive.org/release/${relId}/front-500`,
+  ]);
+
+  const thumbCandidates = getArtworkCandidates({
+    artworkUrl: upgraded,
+    releaseGroupId: rgId,
+    releaseId: relId,
+    preferSize: '500',
+  });
+  assert.equal(thumbCandidates[0], `https://coverartarchive.org/release-group/${rgId}/front-500`);
+
+  // Tiny valid PNG base64 sample
+  const customPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  assert.equal(isCustomArtworkDataUrl(customPng), true);
+  assert.equal(isSafeArtworkUrl(customPng), true);
+  assert.equal(upgradeCoverArtUrl(customPng, '1200'), customPng);
+  assert.equal(
+    getArtworkCandidates({ artworkUrl: customPng, releaseGroupId: rgId, preferSize: '1200' })[0],
+    customPng,
+  );
+
+  // Reject unsafe schemes and SVGs
+  assert.equal(isCustomArtworkDataUrl('data:image/svg+xml;base64,PHN2Zz48L3N2Zz4='), false);
+  assert.equal(isSafeArtworkUrl('javascript:alert(1)'), false);
+  assert.equal(isSafeArtworkUrl('https://evil.example.com/cover.jpg'), false);
+
+  assert.equal(formatResolutionLabel(1200, 1200, false), '1200 × 1200 px');
+  assert.equal(formatResolutionLabel(500, 500, false), '500 × 500 px · Low-res source');
+  assert.equal(formatResolutionLabel(1000, 1000, true), 'Custom · 1000 × 1000 px');
+});
+
+test('Offline queue applies set_artwork mutations across all sessions containing the album', () => {
+  const a1 = makeAlbum(1, 'rg-1', 'Roja', 'A. R. Rahman', '1992');
+  const a2 = makeAlbum(2, 'rg-2', 'Bombay', 'A. R. Rahman', '1995');
+  const base = [
+    makeSession(1, '2026-12-20', [a1]),
+    makeSession(2, '2026-12-22', [a1, a2]),
+  ];
+  const customPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const merged = applyPendingQueue(base, [
+    {
+      id: 'm-art',
+      type: 'set_artwork',
+      sessionDate: '2026-12-22',
+      createdAt: '2026-12-22T12:00:00.000Z',
+      payload: { musicbrainzReleaseGroupId: 'rg-1', artworkDataUrl: customPng },
+    },
+  ]);
+
+  assert.equal(merged[0].logs[0].album.artworkUrl, customPng);
+  assert.equal(merged[0].logs[1].album.artworkUrl, null);
+  assert.equal(merged[1].logs[0].album.artworkUrl, customPng);
+  assert.equal(merged[0].pendingSync, true);
+  assert.equal(merged[1].pendingSync, true);
+});
+
+test('Future-dated sessions are excluded from both current and longest streak calculations', () => {
+  const streak = calculateStreaks(
+    ['2026-12-20', '2026-12-21', '2026-12-25', '2026-12-26', '2026-12-27', '2026-12-28'],
+    '2026-12-21',
+  );
+  assert.equal(streak.currentStreak, 2);
+  assert.equal(streak.longestStreak, 2);
+  assert.equal(streak.longestStreakStart, '2026-12-20');
+  assert.equal(streak.longestStreakEnd, '2026-12-21');
+});
+
+test('buildDiaryAlbums preserves custom artwork when merging metadata from another session', () => {
+  const customPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const customNoTracks: AlbumRecord = {
+    ...makeAlbum(1, 'rg-custom', 'Vikram', 'Anirudh Ravichander', '2022'),
+    trackCount: null,
+    artworkUrl: customPng,
+  };
+  const remoteWithTracks: AlbumRecord = {
+    ...makeAlbum(1, 'rg-custom', 'Vikram', 'Anirudh Ravichander', '2022'),
+    trackCount: 5,
+    artworkUrl: 'https://coverartarchive.org/release-group/rg-custom/front-1200',
+  };
+
+  const diary = buildDiaryAlbums([
+    makeSession(1, '2026-12-22', [customNoTracks]),
+    makeSession(2, '2026-12-20', [remoteWithTracks]),
+  ]);
+
+  assert.equal(diary.length, 1);
+  assert.equal(diary[0].album.artworkUrl, customPng);
+  assert.equal(diary[0].album.trackCount, 5);
+});
+
+test('reduceMutationQueue reconciles offline negative-ID removals without blocking sync queue', () => {
+  const addedQueue = reduceMutationQueue([], {
+    id: 'm1',
+    type: 'add_album',
+    sessionDate: '2026-12-22',
+    createdAt: '2026-12-22T10:00:00.000Z',
+    payload: {
+      album: {
+        musicbrainzReleaseGroupId: 'rg-temp',
+        title: 'Starboy',
+        artistName: 'The Weeknd',
+      },
+    },
+  });
+  const afterRemove = reduceMutationQueue(addedQueue, {
+    id: 'm2',
+    type: 'remove_album',
+    sessionDate: '2026-12-22',
+    createdAt: '2026-12-22T10:05:00.000Z',
+    payload: { albumId: -2, musicbrainzReleaseGroupId: 'rg-temp' },
+  });
+  assert.equal(afterRemove.length, 0);
+
+  // Removing from a queued upsert_session updates albums list and flips empty session to mode: 'none'
+  const upsertQueue: PendingMutation[] = [
+    {
+      id: 'm3',
+      type: 'upsert_session',
+      sessionDate: '2026-12-23',
+      createdAt: '2026-12-23T10:00:00.000Z',
+      payload: {
+        mode: 'music',
+        albums: [
+          {
+            musicbrainzReleaseGroupId: 'rg-only',
+            title: 'Dawn FM',
+            artistName: 'The Weeknd',
+          },
+        ],
+      },
+    },
+  ];
+  const updatedUpsert = reduceMutationQueue(upsertQueue, {
+    id: 'm4',
+    type: 'remove_album',
+    sessionDate: '2026-12-23',
+    createdAt: '2026-12-23T10:05:00.000Z',
+    payload: { albumId: -5, musicbrainzReleaseGroupId: 'rg-only' },
+  });
+  assert.equal(updatedUpsert.length, 1);
+  assert.equal(updatedUpsert[0].type, 'upsert_session');
+  assert.equal(updatedUpsert[0].payload?.mode, 'none');
+  assert.deepEqual(updatedUpsert[0].payload?.albums, []);
+
+  // Orphan negative-ID remove_album is discarded rather than stalling sync
+  const orphanRemoved = reduceMutationQueue([], {
+    id: 'm5',
+    type: 'remove_album',
+    sessionDate: '2026-12-24',
+    createdAt: '2026-12-24T10:00:00.000Z',
+    payload: { albumId: -9, musicbrainzReleaseGroupId: 'rg-orphan' },
+  });
+  assert.equal(orphanRemoved.length, 0);
+
+  // Positive real server album ID without queued upsert/add is preserved for DELETE
+  const serverDelete = reduceMutationQueue([], {
+    id: 'm6',
+    type: 'remove_album',
+    sessionDate: '2026-12-24',
+    createdAt: '2026-12-24T10:01:00.000Z',
+    payload: { albumId: 42, musicbrainzReleaseGroupId: 'rg-real' },
+  });
+  assert.equal(serverDelete.length, 1);
+  assert.equal(serverDelete[0].payload?.albumId, 42);
+});
+
+test('Multi-provider album keys, Spotify/iTunes artwork allowlist, and non-CAA fallback guard', () => {
+  const spKey = 'spotify:album:2nLOHgzXzwFEpl62zAgCEC';
+  const itKey = 'itunes:album:1603164027';
+  const mbKey = 'fc023a2d-7ddb-3911-9ee8-a819a5fae4f1';
+
+  assert.equal(isValidAlbumKey(spKey), true);
+  assert.equal(isValidAlbumKey(itKey), true);
+  assert.equal(isValidAlbumKey(mbKey), true);
+  assert.equal(isValidAlbumKey('spotify:album:bad'), false);
+  assert.equal(isValidAlbumKey('itunes:album:abc'), false);
+  assert.equal(isValidAlbumKey('javascript:alert(1)'), false);
+
+  assert.equal(parseAlbumSource(spKey).label, 'Spotify');
+  assert.equal(parseAlbumSource(itKey).label, 'Apple Music');
+  assert.equal(parseAlbumSource(mbKey).label, 'MusicBrainz');
+
+  const spArt = 'https://i.scdn.co/image/ab67616d0000b2734ab2520c2c77a1d66b9ee21d';
+  const itArt100 =
+    'https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/92/14/e3/9214e352-3322-3708-4903-cf5059c4985f/21UM1IM58861.rgb.jpg/100x100bb.jpg';
+
+  assert.equal(isSafeArtworkUrl(spArt), true);
+  assert.equal(isSafeArtworkUrl(itArt100), true);
+  assert.equal(isSafeArtworkUrl('https://cdn.evil-example.com/image.jpg'), false);
+
+  assert.equal(
+    upgradeItunesArtworkUrl(itArt100, '1200'),
+    'https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/92/14/e3/9214e352-3322-3708-4903-cf5059c4985f/21UM1IM58861.rgb.jpg/1200x1200bb.jpg',
+  );
+
+  // Small search-row candidates prefer 300px for iTunes; full display prefers 1200px
+  const thumbCands = getArtworkCandidates({ artworkUrl: itArt100, releaseGroupId: itKey, preferSize: '500' });
+  assert.ok(thumbCands[0].endsWith('/300x300bb.jpg'));
+  const displayCands = getArtworkCandidates({ artworkUrl: itArt100, releaseGroupId: itKey, preferSize: '1200' });
+  assert.ok(displayCands[0].endsWith('/1200x1200bb.jpg'));
+
+  // Never generate bogus coverartarchive.org URLs for Spotify or iTunes IDs
+  assert.deepEqual(
+    getArtworkCandidates({ artworkUrl: null, releaseGroupId: spKey, preferSize: '1200' }),
+    [],
+  );
+  assert.deepEqual(
+    getArtworkCandidates({ artworkUrl: null, releaseGroupId: itKey, preferSize: '1200' }),
+    [],
+  );
+});
+
+test('Provider matching normalizes Tamil/composer variants, ranks exact matches first, and keeps distinct editions', () => {
+  assert.equal(normalizeMatchText('A. R. Rahman'), normalizeMatchText('A.R. Rahman'));
+  assert.equal(normalizeMatchText('Café del Mar'), 'cafe del mar');
+
+  const candidates: MusicBrainzSearchResult[] = [
+    {
+      musicbrainzReleaseGroupId: 'itunes:album:1',
+      musicbrainzReleaseId: null,
+      title: 'Starboy',
+      artistName: 'Pompis',
+      releaseDate: '2014-10-27',
+      artworkUrl: '',
+      trackCount: 10,
+      primaryType: 'Album',
+      score: 0,
+      provider: 'itunes',
+    },
+    {
+      musicbrainzReleaseGroupId: 'itunes:album:2',
+      musicbrainzReleaseId: null,
+      title: 'Starboy (Karaoke Tribute)',
+      artistName: 'Various Artists',
+      releaseDate: '2017-01-01',
+      artworkUrl: '',
+      trackCount: 1,
+      primaryType: 'Album',
+      score: 0,
+      provider: 'itunes',
+    },
+    {
+      musicbrainzReleaseGroupId: 'itunes:album:3',
+      musicbrainzReleaseId: null,
+      title: 'Starboy',
+      artistName: 'The Weeknd',
+      releaseDate: '2016-11-25',
+      artworkUrl: '',
+      trackCount: 18,
+      primaryType: 'Album',
+      score: 0,
+      provider: 'itunes',
+    },
+    {
+      musicbrainzReleaseGroupId: 'itunes:album:4',
+      musicbrainzReleaseId: null,
+      title: 'Starboy (Deluxe)',
+      artistName: 'The Weeknd',
+      releaseDate: '2016-11-25',
+      artworkUrl: '',
+      trackCount: 24,
+      primaryType: 'Album',
+      score: 0,
+      provider: 'itunes',
+    },
+    // Exact duplicate with different provider ID should deduplicate
+    {
+      musicbrainzReleaseGroupId: 'itunes:album:5',
+      musicbrainzReleaseId: null,
+      title: 'Starboy',
+      artistName: 'The Weeknd',
+      releaseDate: '2016-11-25',
+      artworkUrl: '',
+      trackCount: 18,
+      primaryType: 'Album',
+      score: 0,
+      provider: 'itunes',
+    },
+  ];
+
+  const ranked = rankAndDeduplicateResults('The Weeknd Starboy', candidates);
+  assert.equal(ranked[0].artistName, 'The Weeknd');
+  assert.equal(ranked[0].title, 'Starboy');
+  // Standard AND Deluxe editions must both remain preserved
+  assert.ok(ranked.some((r) => r.title === 'Starboy (Deluxe)'));
+  // Exact duplicate entry (itunes:album:5) must be removed
+  assert.equal(ranked.filter((r) => r.title === 'Starboy' && r.artistName === 'The Weeknd').length, 1);
+  // Karaoke noise must fall to the bottom
+  assert.equal(ranked[ranked.length - 1].title, 'Starboy (Karaoke Tribute)');
+
+  assert.equal(hasRelevantResult('Roja A.R. Rahman', [
+    {
+      musicbrainzReleaseGroupId: 'itunes:album:9',
+      musicbrainzReleaseId: null,
+      title: 'Roja (Original Motion Picture Soundtrack)',
+      artistName: 'A. R. Rahman',
+      releaseDate: '1992-07-27',
+      artworkUrl: '',
+      trackCount: 12,
+      primaryType: 'Album',
+      score: 0,
+    },
+  ]), true);
+  assert.equal(hasRelevantResult('zzxq9876nonexistentalbum44', [
+    {
+      musicbrainzReleaseGroupId: 'itunes:album:10',
+      musicbrainzReleaseId: null,
+      title: 'Discovery',
+      artistName: 'Daft Punk',
+      releaseDate: '2001-03-12',
+      artworkUrl: '',
+      trackCount: 14,
+      primaryType: 'Album',
+      score: 0,
+    },
+  ]), false);
+});
+
+
