@@ -2,6 +2,11 @@ name: Build Android Debug APK
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional release tag (e.g. v1.0.0). Leave blank to update the latest release.'
+        required: false
+        type: string
   push:
     branches:
       - main
@@ -18,7 +23,7 @@ on:
       - '.github/workflows/build-apk.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   # Hosted DiscLog Express/PostgreSQL backend URL (separate from normal web build).
@@ -154,3 +159,54 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG_INPUT: ${{ inputs.release_tag }}
+        run: |
+          SRC_APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+
+          if [ -n "$RELEASE_TAG_INPUT" ]; then
+            TAG="$RELEASE_TAG_INPUT"
+            if ! printf '%s' "$TAG" | grep -Eq '^[A-Za-z0-9._-]+$'; then
+              echo "ERROR: Invalid release_tag format."
+              exit 1
+            fi
+            ASSET="DiscLog-${TAG}.apk"
+            TITLE="DiscLog ${TAG}"
+            IS_VERSIONED="true"
+          else
+            TAG="latest"
+            ASSET="DiscLog-latest.apk"
+            TITLE="DiscLog Android APK (Latest)"
+            IS_VERSIONED="false"
+          fi
+
+          cp "$SRC_APK" "$RUNNER_TEMP/$ASSET"
+          NOTES="Signed Android APK for DiscLog (package ID: \`com.s44.disclog\`), built from commit \`${SHORT_SHA}\`."
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$RUNNER_TEMP/$ASSET" --clobber
+            if [ "$IS_VERSIONED" = "false" ]; then
+              gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --latest
+            fi
+          else
+            if [ "$IS_VERSIONED" = "true" ]; then
+              gh release create "$TAG" "$RUNNER_TEMP/$ASSET" \
+                --target "$GITHUB_SHA" \
+                --title "$TITLE" \
+                --generate-notes \
+                --latest
+            else
+              gh release create "$TAG" "$RUNNER_TEMP/$ASSET" \
+                --target "$GITHUB_SHA" \
+                --title "$TITLE" \
+                --notes "$NOTES" \
+                --latest
+            fi
+          fi
+
+          rm -f "$RUNNER_TEMP/$ASSET"
