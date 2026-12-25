@@ -2013,7 +2013,63 @@ test('Song-to-album lookup resolves tracks to canonical parent albums, handles c
     }),
     true,
   );
+
+  // 8) Song-to-album recovery enriches parent albums ALREADY returned by entity=album
+  //    (e.g. "heartless kaye" -> "808s & Heartbreak" by Kanye West) without extra /lookup calls
+  const existingCalls: string[] = [];
+  const existingAlbumFetch: typeof fetch = async (input) => {
+    const parsed = new URL(String(input));
+    existingCalls.push(`${parsed.pathname}:${parsed.searchParams.get('entity') ?? ''}`);
+    if (parsed.pathname === '/search' && parsed.searchParams.get('entity') === 'album') {
+      return jsonResponse({
+        results: [
+          {
+            wrapperType: 'collection',
+            collectionType: 'Album',
+            collectionId: 1441410287,
+            artistName: 'Kanye West',
+            collectionName: '808s & Heartbreak',
+            releaseDate: '2008-11-24T08:00:00Z',
+            trackCount: 12,
+          },
+          {
+            wrapperType: 'collection',
+            collectionType: 'Album',
+            collectionId: 999111222,
+            artistName: 'Moneybagg Yo',
+            collectionName: 'Heartless',
+            releaseDate: '2017-02-14T08:00:00Z',
+            trackCount: 14,
+          },
+        ],
+      });
+    }
+    if (parsed.pathname === '/search' && parsed.searchParams.get('entity') === 'song') {
+      return jsonResponse({
+        results: [
+          {
+            wrapperType: 'track',
+            kind: 'song',
+            collectionId: 1441410287,
+            collectionName: '808s & Heartbreak',
+            artistName: 'Kanye West',
+            trackName: 'Heartless',
+          },
+        ],
+      });
+    }
+    throw new Error('Lookup must not be called for collections already returned by entity=album');
+  };
+  const heartlessRes = await searchItunesAlbums('heartless kaye', {
+    storefront: 'IN',
+    fetchFn: existingAlbumFetch,
+  });
+  assert.equal(heartlessRes.ok, true);
+  assert.deepEqual(existingCalls, ['/search:album', '/search:song']);
+  if (heartlessRes.ok) {
+    assert.equal(heartlessRes.results[0].title, '808s & Heartbreak');
+    assert.equal(heartlessRes.results[0].artistName, 'Kanye West');
+    assert.equal(heartlessRes.results[0].matchedBySong, 'Heartless');
+    assert.equal(hasRelevantResult('heartless kaye', heartlessRes.results), true);
+  }
 });
-
-
-

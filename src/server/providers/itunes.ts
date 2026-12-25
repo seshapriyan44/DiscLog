@@ -137,7 +137,6 @@ interface RecoveryCollectionCandidate {
 function extractRecoveryCandidates(
   query: string,
   songs: ItunesSongResult[],
-  existingCollectionIds: Set<string>,
 ): RecoveryCollectionCandidate[] {
   const stats = new Map<number, RecoveryCollectionCandidate>();
 
@@ -147,7 +146,6 @@ function extractRecoveryCandidates(
     if (typeof collectionId !== 'number' || !Number.isInteger(collectionId) || collectionId <= 0) {
       continue;
     }
-    if (existingCollectionIds.has(String(collectionId))) continue;
     const collectionName = song.collectionName?.trim();
     const artistName = song.artistName?.trim();
     if (!collectionName || !artistName) continue;
@@ -232,14 +230,13 @@ function extractRecoveryCandidates(
       // 3) Multiple matching tracks in the same collection indicate the parent album
       if (b.hits !== a.hits) return b.hits - a.hits;
       return b.score - a.score;
-    })
-    .slice(0, MAX_RECOVERY_COLLECTION_IDS);
+    });
 }
 
 async function recoverAlbumsViaSongSearch(
   query: string,
   storefront: string,
-  existingCollectionIds: Set<string>,
+  existingByCollectionId: Map<string, MusicBrainzSearchResult>,
   fetchFn: typeof fetch,
   deadlineAt: number,
   signal?: AbortSignal,
@@ -291,11 +288,31 @@ async function recoverAlbumsViaSongSearch(
     return { albums: [], failed: false };
   }
 
-  const candidates = extractRecoveryCandidates(query, songs, existingCollectionIds);
-  if (candidates.length === 0) {
+  const allCandidates = extractRecoveryCandidates(query, songs);
+  const lookupCandidates: RecoveryCollectionCandidate[] = [];
+
+  for (const candidate of allCandidates) {
+    const existing = existingByCollectionId.get(String(candidate.id));
+    if (existing) {
+      // Enrich already-fetched parent albums (e.g. "808s & Heartbreak" for "heartless kaye")
+      // with song-match metadata instead of skipping them and wasting a fallback call.
+      if (candidate.matchedBySong && !candidate.matchedByAlbum && !existing.matchedBySong) {
+        existing.matchedBySong = candidate.matchedBySong;
+        if (candidate.matchedBySongArtist) {
+          existing.matchedBySongArtist = candidate.matchedBySongArtist;
+        }
+      }
+      continue;
+    }
+    if (lookupCandidates.length < MAX_RECOVERY_COLLECTION_IDS) {
+      lookupCandidates.push(candidate);
+    }
+  }
+
+  if (lookupCandidates.length === 0) {
     return { albums: [], failed: false };
   }
-  const candidateById = new Map(candidates.map((c) => [String(c.id), c]));
+  const candidateById = new Map(lookupCandidates.map((c) => [String(c.id), c]));
 
   const remainingForLookup = Math.min(ITUNES_STEP_MAX_TIMEOUT_MS, deadlineAt - Date.now());
   if (remainingForLookup <= 250) {
@@ -304,7 +321,7 @@ async function recoverAlbumsViaSongSearch(
 
   try {
     const lookupUrl = new URL(ITUNES_LOOKUP_URL);
-    lookupUrl.searchParams.set('id', candidates.map((c) => c.id).join(','));
+    lookupUrl.searchParams.set('id', lookupCandidates.map((c) => c.id).join(','));
     lookupUrl.searchParams.set('entity', 'album');
     lookupUrl.searchParams.set('country', storefront);
 
@@ -418,13 +435,13 @@ export async function searchItunesAlbums(
     const rawItems = Array.isArray(json.results) ? json.results : [];
 
     const normalized: MusicBrainzSearchResult[] = [];
-    const existingCollectionIds = new Set<string>();
+    const existingByCollectionId = new Map<string, MusicBrainzSearchResult>();
     for (const item of rawItems) {
       const result = normalizeItunesCollection(item);
       if (result) {
         normalized.push(result);
         if (result.providerId) {
-          existingCollectionIds.add(result.providerId);
+          existingByCollectionId.set(result.providerId, result);
         }
       }
     }
@@ -446,7 +463,7 @@ export async function searchItunesAlbums(
       const recovery = await recoverAlbumsViaSongSearch(
         query,
         storefront,
-        existingCollectionIds,
+        existingByCollectionId,
         fetchFn,
         Date.now() + ITUNES_RECOVERY_BUDGET_MS,
         signal,
