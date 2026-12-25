@@ -33,6 +33,12 @@ const config: CapacitorConfig = {
       backgroundColor: '#0B0B0A',
       overlaysWebView: false,
     },
+    FirebaseAuthentication: {
+      // Bridge native Android Google ID tokens into the existing Firebase JS SDK session
+      // so auth.currentUser, UID, IndexedDB persistence, and backend Bearer tokens stay unified.
+      skipNativeAuth: true,
+      providers: ['google.com'],
+    },
   },
 };
 

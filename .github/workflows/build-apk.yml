@@ -12,6 +12,8 @@ on:
       - 'vite.config.ts'
       - 'capacitor.config.ts'
       - 'package.json'
+      - 'package-lock.json'
+      - '.npmrc'
       - 'android/**'
       - '.github/workflows/build-apk.yml'
 
@@ -29,6 +31,30 @@ jobs:
     timeout-minutes: 25
 
     steps:
+      - name: Validate required Android secrets
+        env:
+          ANDROID_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=()
+          for var in \
+            ANDROID_GOOGLE_SERVICES_JSON_BASE64 \
+            ANDROID_KEYSTORE_BASE64 \
+            ANDROID_KEYSTORE_PASSWORD \
+            ANDROID_KEY_ALIAS \
+            ANDROID_KEY_PASSWORD; do
+            if [ -z "${!var}" ]; then
+              missing+=("$var")
+            fi
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "ERROR: Missing required GitHub Actions secret(s): ${missing[*]}"
+            exit 1
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -51,7 +77,7 @@ jobs:
           "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Install dependencies
-        run: npm install --legacy-peer-deps --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Build bundled frontend for Android
         run: npm run build:android
@@ -59,10 +85,38 @@ jobs:
       - name: Sync Capacitor Android project
         run: npx cap sync android
 
-      - name: Verify bundled assets and permanent application ID
+      - name: Decode Firebase google-services.json
+        env:
+          ANDROID_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          printf '%s' "$ANDROID_GOOGLE_SERVICES_JSON_BASE64" | tr -d '\n\r ' | base64 --decode > android/app/google-services.json
+          node -e '
+            const fs = require("fs");
+            const data = JSON.parse(fs.readFileSync("android/app/google-services.json", "utf8"));
+            const pkgs = (data.client || [])
+              .map(c => c.client_info && c.client_info.android_client_info && c.client_info.android_client_info.package_name)
+              .filter(Boolean);
+            if (!pkgs.includes("com.s44.disclog")) {
+              console.error("ERROR: google-services.json does not contain package name com.s44.disclog");
+              process.exit(1);
+            }
+            console.log("Verified google-services.json contains com.s44.disclog");
+          '
+
+      - name: Decode reusable signing keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > "$RUNNER_TEMP/disclog-debug.jks"
+          test -s "$RUNNER_TEMP/disclog-debug.jks"
+
+      - name: Verify bundled assets, native auth config, and permanent application ID
         run: |
           test -f android/app/src/main/assets/public/index.html
           grep -q 'applicationId "com.s44.disclog"' android/app/build.gradle
+          grep -q 'rgcfaIncludeGoogle = true' android/variables.gradle
+          grep -q '"FirebaseAuthentication"' android/app/src/main/assets/capacitor.config.json
+          grep -q '"skipNativeAuth": true' android/app/src/main/assets/capacitor.config.json
           if grep -q '"url"' android/app/src/main/assets/capacitor.config.json; then
             echo "ERROR: capacitor.config.json must bundle dist/ locally, not load a remote url"
             exit 1
@@ -71,11 +125,27 @@ jobs:
       - name: Cache Gradle packages
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build Debug APK
+      - name: Build Signed Debug APK
         working-directory: android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/disclog-debug.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
+
+      - name: Verify APK signature (public SHA-1 fingerprint only)
+        run: |
+          APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
+          APKSIGNER="${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools/36.0.0/apksigner"
+          "$APKSIGNER" verify --print-certs "$APK_PATH" | grep -E 'Signer #1 certificate (DN|SHA-1|SHA-256)'
+
+      - name: Clean up decoded secrets
+        if: always()
+        run: |
+          rm -f android/app/google-services.json "$RUNNER_TEMP/disclog-debug.jks"
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4

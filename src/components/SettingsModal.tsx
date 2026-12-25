@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { signInWithEmail, signInWithGoogle, signUpWithEmail } from '../lib/firebase.ts';
-import { isNativePlatform } from '../lib/native.ts';
+import { friendlyAuthError } from '../lib/authErrors.ts';
 import type { ProfileRecord } from '../types.ts';
 
 interface SettingsModalProps {
@@ -36,36 +36,6 @@ interface SettingsModalProps {
 
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-function friendlyAuthError(error: unknown): string {
-  const code =
-    error &&
-    typeof error === 'object' &&
-    'code' in error &&
-    typeof (error as { code: unknown }).code === 'string'
-      ? (error as { code: string }).code
-      : '';
-  switch (code) {
-    case 'auth/popup-closed-by-user':
-      return 'Sign-in was canceled before completion.';
-    case 'auth/popup-blocked':
-      return 'Browser blocked the sign-in popup. Please allow popups for this site and try again.';
-    case 'auth/invalid-credential':
-    case 'auth/wrong-password':
-    case 'auth/user-not-found':
-      return 'Email or password is incorrect.';
-    case 'auth/email-already-in-use':
-      return 'An account with this email already exists.';
-    case 'auth/weak-password':
-      return 'Password should be at least 6 characters.';
-    case 'auth/operation-not-allowed':
-      return 'Email/password sign-in is not enabled on this Firebase project. Use Google Sign-In above, or enable Email/Password in Firebase Console.';
-    case 'auth/invalid-email':
-      return 'Please enter a valid email address.';
-    default:
-      return error instanceof Error ? error.message : 'Unable to sign in right now.';
-  }
-}
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
@@ -92,9 +62,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [savedNotice, setSavedNotice] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
 
-  const nativeApp = isNativePlatform();
   const [googleBusy, setGoogleBusy] = useState(false);
-  const [showEmailForm, setShowEmailForm] = useState(() => nativeApp);
+  const [showEmailForm, setShowEmailForm] = useState(false);
   const [emailMode, setEmailMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -406,26 +375,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               )}
 
-              {nativeApp ? (
-                <div className="border border-[#F0EDE6]/[0.14] bg-[#0B0B0A] px-3.5 py-2.5 text-xs leading-relaxed text-[#9B9991]">
-                  Sign in with email and password below to sync your cloud archive. Native Google
-                  Sign-In will be added in a future Android update.
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void handleGoogleSignIn()}
-                  disabled={googleBusy || emailBusy || !isOnline}
-                  className="type-condensed flex min-h-[48px] w-full items-center justify-center gap-2.5 bg-[#C9F23D] px-4 py-2.5 text-sm font-bold text-[#0B0B0A] transition-colors hover:bg-[#D8FA5E] disabled:opacity-60"
-                >
-                  {googleBusy ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Cloud className="h-4 w-4" strokeWidth={2.2} />
-                  )}
-                  <span>{googleBusy ? 'Signing in…' : 'Sign in with Google to Sync'}</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => void handleGoogleSignIn()}
+                disabled={googleBusy || emailBusy || !isOnline}
+                className="type-condensed flex min-h-[48px] w-full items-center justify-center gap-2.5 bg-[#C9F23D] px-4 py-2.5 text-sm font-bold text-[#0B0B0A] transition-colors hover:bg-[#D8FA5E] disabled:opacity-60"
+              >
+                {googleBusy ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Cloud className="h-4 w-4" strokeWidth={2.2} />
+                )}
+                <span>{googleBusy ? 'Signing in…' : 'Sign in with Google to Sync'}</span>
+              </button>
 
               <div className="border-t border-[#F0EDE6]/[0.1] pt-3">
                 <button

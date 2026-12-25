@@ -1,1 +1,0 @@
-import{t}from"./index-BXvv4-Nv.js";var e=class extends t{constructor(){super(),this._lastWindow=null}async open(t){this._lastWindow=window.open(t.url,t.windowName||`_blank`)}async close(){return new Promise((t,e)=>{this._lastWindow==null?e(`No active window to close!`):(this._lastWindow.close(),this._lastWindow=null,t())})}};new e;export{e as BrowserWeb};

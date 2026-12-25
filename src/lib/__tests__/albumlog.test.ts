@@ -40,6 +40,7 @@ import {
   isAllowedCorsOrigin,
 } from '../../server/cors.ts';
 import { normalizeApiBaseUrl, resolveApiUrl } from '../apiBase.ts';
+import { friendlyAuthError } from '../authErrors.ts';
 import type { MetadataProvider } from '../../server/providers/types.ts';
 import type {
   AlbumRecord,
@@ -959,6 +960,45 @@ test('Scoped CORS allowlist allows Capacitor Android origin only and rejects wil
   assert.equal(isAllowedCorsOrigin(undefined, DEFAULT_ALLOWED_CORS_ORIGINS), false);
 });
 
-
-
-
+test('friendlyAuthError maps web and native Android Google Sign-In errors cleanly', () => {
+  assert.equal(
+    friendlyAuthError({ code: 'auth/popup-closed-by-user' }),
+    'Sign-in was canceled before completion.',
+  );
+  assert.equal(
+    friendlyAuthError({ code: 'auth/account-exists-with-different-credential' }),
+    'An account already exists with this email using a different sign-in method. Sign in with email and password instead to keep your existing data.',
+  );
+  assert.equal(
+    friendlyAuthError(new Error('GetCredentialCancellationException: activity is cancelled by the user.')),
+    'Sign-in was canceled before completion.',
+  );
+  assert.equal(
+    friendlyAuthError({ code: '12501', message: 'Sign-in failed' }),
+    'Sign-in was canceled before completion.',
+  );
+  assert.equal(
+    friendlyAuthError(new Error('NoCredentialException: No credentials available')),
+    'No Google account is available on this device. Add a Google account in Android Settings and try again.',
+  );
+  assert.equal(
+    friendlyAuthError(new Error('Google Sign-In failed: DEVELOPER_ERROR (code 10)')),
+    'Google Sign-In is not configured for this APK yet. Verify the Android SHA-1 fingerprint and google-services.json in Firebase Console.',
+  );
+  assert.equal(
+    friendlyAuthError(new Error('Resource default_web_client_id not found')),
+    'Google Sign-In is not configured for this APK yet. Verify the Android SHA-1 fingerprint and google-services.json in Firebase Console.',
+  );
+  assert.equal(
+    friendlyAuthError(new Error('Google Sign-In failed: missing ID token from native account picker.')),
+    'Google did not return an ID token. Please try again.',
+  );
+  assert.equal(
+    friendlyAuthError({ code: 'auth/network-request-failed' }),
+    'Network error while signing in. Check your internet connection and try again.',
+  );
+  assert.equal(
+    friendlyAuthError(new Error('A network error has occurred.')),
+    'Network error while signing in. Check your internet connection and try again.',
+  );
+});
