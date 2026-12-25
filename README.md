@@ -4,6 +4,8 @@
 
 **A personal gym album diary.** Log the albums you listen to during gym sessions, keep track of your attendance, and build a lasting archive of your listening history.
 
+**Live App:** [disclog.ai.studio](https://disclog.ai.studio/)
+
 DiscLog is inspired by the personal logging experience of Letterboxd, reimagined for music and gym sessions.
 
 ---
@@ -236,13 +238,13 @@ DiscLog is an independent project and is not affiliated with Apple, Spotify, Mus
 
 ## Roadmap
 
-Potential areas of future development:
+Completed and upcoming areas of development:
 
-- [ ] Public deployment and easier installation.
-- [ ] Further improvements to album search and catalogue matching.
+- [x] Public deployment ([disclog.ai.studio](https://disclog.ai.studio/)) and installable PWA support.
+- [x] Album search improvements: typo-tolerant matching, stricter relevance filtering, and song-to-album recovery.
+- [ ] Native Android app (Capacitor setup & CI APK builds complete; finalizing Google Sign-In console verification and release signing).
 - [ ] Expanded listening insights and statistics.
-- [ ] Improved cross-device synchronization.
-- [ ] Native application exploration.
+- [ ] Further improvements to catalogue coverage, fallback reliability, and cross-device synchronization.
 
 ---
 
