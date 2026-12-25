@@ -28,6 +28,10 @@ interface CachedEnvelope {
 
 const memoryCache = new Map<string, CachedEnvelope>();
 const inFlight = new Map<string, Promise<OrchestratedSearchResponse>>();
+const providerCooldowns = new Map<MetadataProviderName, number>();
+const DEFAULT_COOLDOWN_MS = 30_000;
+const MIN_COOLDOWN_MS = 10_000;
+const MAX_COOLDOWN_MS = 60_000;
 
 const REGISTRY: Record<MetadataProviderName, MetadataProvider> = {
   spotify: spotifyProvider,
@@ -189,6 +193,7 @@ export interface OrchestratorOptions {
   cacheAdapter?: SearchCacheAdapter;
   memCache?: Map<string, CachedEnvelope>;
   inFlightMap?: Map<string, Promise<OrchestratedSearchResponse>>;
+  cooldownMap?: Map<MetadataProviderName, number>;
 }
 
 async function resolveRelevantStaleResults(
@@ -230,6 +235,8 @@ export async function searchAlbumsMultiProvider(
   const cacheAdapter = options?.cacheAdapter ?? defaultCacheAdapter;
   const activeMemCache = options?.memCache ?? memoryCache;
   const activeInFlight = options?.inFlightMap ?? inFlight;
+  const activeCooldowns =
+    options?.cooldownMap ?? (options?.registry ? undefined : providerCooldowns);
 
   if (cleaned.length < 2) {
     return {
@@ -300,16 +307,29 @@ export async function searchAlbumsMultiProvider(
     let lastFailure: ProviderSearchFailure | null = null;
 
     for (let i = 0; i < effectiveOrder.length; i++) {
+      if (options?.signal?.aborted) {
+        break;
+      }
       const name = effectiveOrder[i];
       const provider = registry[name];
       if (!provider || !provider.isConfigured()) {
         continue;
       }
 
+      const cooldownUntil = activeCooldowns?.get(name) ?? 0;
+      if (cooldownUntil > Date.now() && firstValidEmpty !== null) {
+        // Skip overloaded fallback provider while it is in temporary cooldown
+        continue;
+      }
+
       attemptedProviders.push(name);
       const outcome = await provider.searchAlbums(cleaned, options?.signal);
+      if (options?.signal?.aborted) {
+        break;
+      }
 
       if (outcome.ok) {
+        activeCooldowns?.delete(name);
         if (outcome.results.length > 0 && hasRelevantResult(cleaned, outcome.results)) {
           const fallbackUsed = firstFailure !== null || firstValidEmpty !== null;
           if (useCache) {
@@ -341,11 +361,40 @@ export async function searchAlbumsMultiProvider(
         continue;
       }
 
-      console.warn(
+      if (
+        activeCooldowns &&
+        (outcome.kind === 'upstream_busy' || outcome.kind === 'rate_limited')
+      ) {
+        const retryMs = outcome.retryAfterSeconds
+          ? outcome.retryAfterSeconds * 1000
+          : DEFAULT_COOLDOWN_MS;
+        const cooldownMs = Math.min(Math.max(retryMs, MIN_COOLDOWN_MS), MAX_COOLDOWN_MS);
+        activeCooldowns.set(name, Date.now() + cooldownMs);
+      }
+
+      const isTransientFallback =
+        firstValidEmpty !== null &&
+        (outcome.kind === 'upstream_busy' ||
+          outcome.kind === 'rate_limited' ||
+          outcome.kind === 'timeout');
+      const logFn = isTransientFallback ? console.log : console.warn;
+      logFn(
         `[Search] Provider ${name} failed for "${cleaned}" (${outcome.kind}, ${outcome.latencyMs}ms): ${outcome.message}`,
       );
       if (!firstFailure) firstFailure = outcome;
       lastFailure = outcome;
+    }
+
+    if (options?.signal?.aborted) {
+      return {
+        results: [],
+        cached: false,
+        provider: effectiveOrder[0] ?? order[0] ?? 'itunes',
+        storefront,
+        fallbackUsed: false,
+        attemptedProviders,
+        responseMs: Date.now() - startedAt,
+      };
     }
 
     // If any provider failed (even after an earlier provider returned zero relevant matches),

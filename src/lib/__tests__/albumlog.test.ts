@@ -1002,3 +1002,85 @@ test('friendlyAuthError maps web and native Android Google Sign-In errors cleanl
     'Network error while signing in. Check your internet connection and try again.',
   );
 });
+
+test('Orchestrator cools down overloaded fallback provider and skips fallback on aborted signal', async () => {
+  let mbCalls = 0;
+  const registry: Record<MetadataProviderName, MetadataProvider> = {
+    itunes: {
+      name: 'itunes',
+      isConfigured: () => true,
+      searchAlbums: async () => ({ ok: true, provider: 'itunes', results: [], cached: false, latencyMs: 3 }),
+    },
+    musicbrainz: {
+      name: 'musicbrainz',
+      isConfigured: () => true,
+      searchAlbums: async () => {
+        mbCalls += 1;
+        return {
+          ok: false,
+          provider: 'musicbrainz',
+          kind: 'upstream_busy',
+          message: 'MusicBrainz is temporarily overloaded (HTTP 503).',
+          httpStatus: 503,
+          retryAfterSeconds: 15,
+          latencyMs: 5,
+        };
+      },
+    },
+    spotify: {
+      name: 'spotify',
+      isConfigured: () => false,
+      searchAlbums: async () => ({ ok: true, provider: 'spotify', results: [], cached: false, latencyMs: 1 }),
+    },
+  };
+  const emptyCache: SearchCacheAdapter = {
+    getFresh: async () => null,
+    getStale: async () => null,
+    set: async () => {},
+  };
+  const cooldownMap = new Map<MetadataProviderName, number>();
+
+  // First call hits MusicBrainz fallback, sees 503, and records cooldown
+  const first = await searchAlbumsMultiProvider('dangerous michael ac', {
+    forceOrder: ['itunes', 'musicbrainz'],
+    storefront: 'IN',
+    registry,
+    cacheAdapter: emptyCache,
+    memCache: new Map(),
+    inFlightMap: new Map(),
+    cooldownMap,
+  });
+  assert.equal(mbCalls, 1);
+  assert.deepEqual(first.results, []);
+  assert.ok((cooldownMap.get('musicbrainz') ?? 0) > Date.now());
+
+  // Second call while MusicBrainz is cooling down returns cleanly without hitting MusicBrainz again
+  const second = await searchAlbumsMultiProvider('dangerous michael jack', {
+    forceOrder: ['itunes', 'musicbrainz'],
+    storefront: 'IN',
+    registry,
+    cacheAdapter: emptyCache,
+    memCache: new Map(),
+    inFlightMap: new Map(),
+    cooldownMap,
+  });
+  assert.equal(mbCalls, 1);
+  assert.deepEqual(second.results, []);
+
+  // Aborted request skips fallback immediately even without cooldown
+  cooldownMap.clear();
+  const controller = new AbortController();
+  controller.abort();
+  await searchAlbumsMultiProvider('another aborted query', {
+    forceOrder: ['itunes', 'musicbrainz'],
+    storefront: 'IN',
+    signal: controller.signal,
+    registry,
+    cacheAdapter: emptyCache,
+    memCache: new Map(),
+    inFlightMap: new Map(),
+    cooldownMap,
+  });
+  assert.equal(mbCalls, 1);
+});
+

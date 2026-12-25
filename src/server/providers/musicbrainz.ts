@@ -26,10 +26,15 @@ export const musicBrainzProvider: MetadataProvider = {
     return true;
   },
 
-  async searchAlbums(query: string): Promise<ProviderSearchOutcome> {
+  async searchAlbums(query: string, signal?: AbortSignal): Promise<ProviderSearchOutcome> {
     const startedAt = Date.now();
     try {
-      const { results, cached } = await searchReleaseGroups(query);
+      const { results, cached } = await searchReleaseGroups(query, {
+        signal,
+        maxRetries: 1,
+        maxRetryWindowMs: 4500,
+        quietTransientWarnings: true,
+      });
       const enriched = results.map((item) => ({
         ...item,
         provider: 'musicbrainz' as const,
@@ -47,6 +52,15 @@ export const musicBrainzProvider: MetadataProvider = {
         latencyMs: Date.now() - startedAt,
       };
     } catch (error) {
+      if (signal?.aborted) {
+        return {
+          ok: false,
+          provider: 'musicbrainz',
+          kind: 'timeout',
+          message: 'Search canceled.',
+          latencyMs: Date.now() - startedAt,
+        };
+      }
       if (error instanceof MusicBrainzError) {
         return {
           ok: false,

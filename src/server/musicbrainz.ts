@@ -84,8 +84,26 @@ const inFlightDetails = new Map<
   }>
 >();
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function makeAbortError(): Error {
+  const err = new Error('The operation was aborted.');
+  err.name = 'AbortError';
+  return err;
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  if (signal?.aborted) return Promise.reject(makeAbortError());
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(makeAbortError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 function setMemoryCacheEntry(key: string, data: MusicBrainzSearchResult[], ttlMs: number): void {
@@ -142,15 +160,24 @@ function escapeLuceneQuery(input: string): string {
     .trim();
 }
 
-function enqueueMusicBrainzRequest<T>(task: () => Promise<T>): Promise<T> {
+function enqueueMusicBrainzRequest<T>(
+  task: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
   const run = async (): Promise<T> => {
+    if (signal?.aborted) {
+      throw makeAbortError();
+    }
     const earliestAllowed = Math.max(
       lastStartedAt + MIN_REQUEST_INTERVAL_MS,
       globalBackoffUntil,
     );
     const waitMs = earliestAllowed - Date.now();
     if (waitMs > 0) {
-      await sleep(waitMs);
+      await sleep(waitMs, signal);
+    }
+    if (signal?.aborted) {
+      throw makeAbortError();
     }
     lastStartedAt = Date.now();
     return await task();
@@ -164,29 +191,54 @@ function enqueueMusicBrainzRequest<T>(task: () => Promise<T>): Promise<T> {
   return resultPromise;
 }
 
-async function fetchMusicBrainzJson<T>(url: URL, contextLabel: string): Promise<T> {
+interface FetchMusicBrainzOptions {
+  signal?: AbortSignal;
+  maxRetries?: number;
+  maxRetryWindowMs?: number;
+  quietTransientWarnings?: boolean;
+}
+
+async function fetchMusicBrainzJson<T>(
+  url: URL,
+  contextLabel: string,
+  options?: FetchMusicBrainzOptions,
+): Promise<T> {
   const startedAt = Date.now();
   const userAgent = getMusicBrainzUserAgent();
+  const callerSignal = options?.signal;
+  const maxRetries = options?.maxRetries ?? MAX_RETRIES;
+  const maxRetryWindowMs = options?.maxRetryWindowMs ?? MAX_TOTAL_RETRY_WINDOW_MS;
+  const logTransient = options?.quietTransientWarnings ? console.log : console.warn;
 
-  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    if (callerSignal?.aborted) {
+      throw makeAbortError();
+    }
     let response: Response;
     try {
-      response = await enqueueMusicBrainzRequest(() =>
-        fetch(url.toString(), {
+      response = await enqueueMusicBrainzRequest(() => {
+        const timeoutSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+        const combinedSignal = callerSignal
+          ? AbortSignal.any([callerSignal, timeoutSignal])
+          : timeoutSignal;
+        return fetch(url.toString(), {
           headers: {
             'User-Agent': userAgent,
             Accept: 'application/json',
           },
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        }),
-      );
+          signal: combinedSignal,
+        });
+      }, callerSignal);
     } catch (error) {
+      if (callerSignal?.aborted) {
+        throw makeAbortError();
+      }
       const timedOut = isTimeoutError(error);
       const elapsed = Date.now() - startedAt;
-      const canRetry = attempt < MAX_RETRIES && elapsed < MAX_TOTAL_RETRY_WINDOW_MS;
+      const canRetry = attempt < maxRetries && elapsed < maxRetryWindowMs;
 
-      console.warn(
-        `[MusicBrainz] ${contextLabel} ${timedOut ? 'timeout' : 'network error'} (attempt ${attempt + 1}/${MAX_RETRIES + 1}, ${elapsed}ms):`,
+      logTransient(
+        `[MusicBrainz] ${contextLabel} ${timedOut ? 'timeout' : 'network error'} (attempt ${attempt + 1}/${maxRetries + 1}, ${elapsed}ms):`,
         error instanceof Error ? error.message : String(error),
       );
 
@@ -256,15 +308,15 @@ async function fetchMusicBrainzJson<T>(url: URL, contextLabel: string): Promise<
       response.status === 502 ||
       response.status === 504;
 
-    console.warn(
-      `[MusicBrainz] ${contextLabel} HTTP ${response.status} (attempt ${attempt + 1}/${MAX_RETRIES + 1}, ${elapsed}ms, retry-after=${retryAfter ?? 'none'}, zone=${rateZone ?? 'n/a'}, remaining=${rateRemaining ?? 'n/a'}): ${upstreamMessage}`,
+    logTransient(
+      `[MusicBrainz] ${contextLabel} HTTP ${response.status} (attempt ${attempt + 1}/${maxRetries + 1}, ${elapsed}ms, retry-after=${retryAfter ?? 'none'}, zone=${rateZone ?? 'n/a'}, remaining=${rateRemaining ?? 'n/a'}): ${upstreamMessage}`,
     );
 
     if (isRetryableStatus) {
       const delayMs = computeBackoffMs(attempt, retryAfter);
       globalBackoffUntil = Math.max(globalBackoffUntil, Date.now() + delayMs);
 
-      if (attempt < MAX_RETRIES && elapsed + delayMs <= MAX_TOTAL_RETRY_WINDOW_MS) {
+      if (attempt < maxRetries && elapsed + delayMs <= maxRetryWindowMs) {
         // Queue enforces globalBackoffUntil directly so we don't double-sleep
         continue;
       }
@@ -391,13 +443,19 @@ function sortReleaseGroupResults(results: MusicBrainzSearchResult[]): MusicBrain
   });
 }
 
-export async function searchReleaseGroups(rawQuery: string): Promise<{
+export async function searchReleaseGroups(
+  rawQuery: string,
+  options?: FetchMusicBrainzOptions,
+): Promise<{
   results: MusicBrainzSearchResult[];
   cached: boolean;
 }> {
   const cleaned = rawQuery.trim().replace(/\s+/g, ' ');
   if (cleaned.length < 2) {
     return { results: [], cached: true };
+  }
+  if (options?.signal?.aborted) {
+    throw makeAbortError();
   }
 
   const cacheKey = `rg:${cleaned.toLowerCase()}`;
@@ -443,8 +501,12 @@ export async function searchReleaseGroups(rawQuery: string): Promise<{
       json = await fetchMusicBrainzJson<{ 'release-groups'?: MbReleaseGroup[] }>(
         url,
         `search("${cleaned}")`,
+        options,
       );
     } catch (error) {
+      if (options?.signal?.aborted) {
+        throw makeAbortError();
+      }
       const isTransient =
         error instanceof MusicBrainzError &&
         (error.code === 'UPSTREAM_BUSY' ||
