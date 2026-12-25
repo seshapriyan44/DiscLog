@@ -7,6 +7,10 @@ on:
         description: 'Optional release tag (e.g. v1.0.0). Leave blank to update the latest release.'
         required: false
         type: string
+      release_notes:
+        description: 'Optional extra highlights to include under What''s New.'
+        required: false
+        type: string
   push:
     branches:
       - main
@@ -62,6 +66,8 @@ jobs:
 
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 50
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -165,9 +171,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG_INPUT: ${{ inputs.release_tag }}
+          RELEASE_NOTES_INPUT: ${{ inputs.release_notes }}
         run: |
           SRC_APK="android/app/build/outputs/apk/debug/app-debug.apk"
           SHORT_SHA="${GITHUB_SHA:0:7}"
+          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
 
           if [ -n "$RELEASE_TAG_INPUT" ]; then
             TAG="$RELEASE_TAG_INPUT"
@@ -176,37 +184,90 @@ jobs:
               exit 1
             fi
             ASSET="DiscLog-${TAG}.apk"
-            TITLE="DiscLog ${TAG}"
+            TITLE="DiscLog Android ${TAG}"
             IS_VERSIONED="true"
           else
             TAG="latest"
             ASSET="DiscLog-latest.apk"
-            TITLE="DiscLog Android APK (Latest)"
+            TITLE="DiscLog Android"
             IS_VERSIONED="false"
           fi
 
-          cp "$SRC_APK" "$RUNNER_TEMP/$ASSET"
-          NOTES="Signed Android APK for DiscLog (package ID: \`com.s44.disclog\`), built from commit \`${SHORT_SHA}\`."
-
+          # Collect commit messages since the previous release commit (if available)
+          RELEASE_EXISTS="false"
+          PREV_SHA=""
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$RUNNER_TEMP/$ASSET" --clobber
-            if [ "$IS_VERSIONED" = "false" ]; then
-              gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --latest
-            fi
-          else
-            if [ "$IS_VERSIONED" = "true" ]; then
-              gh release create "$TAG" "$RUNNER_TEMP/$ASSET" \
-                --target "$GITHUB_SHA" \
-                --title "$TITLE" \
-                --generate-notes \
-                --latest
-            else
-              gh release create "$TAG" "$RUNNER_TEMP/$ASSET" \
-                --target "$GITHUB_SHA" \
-                --title "$TITLE" \
-                --notes "$NOTES" \
-                --latest
-            fi
+            RELEASE_EXISTS="true"
+            PREV_BODY="$(gh release view "$TAG" --json body --jq '.body' 2>/dev/null || true)"
+            PREV_SHA="$(printf '%s\n' "$PREV_BODY" | sed -nE 's/.*commit `([0-9a-f]{7,40})`.*/\1/p' | head -n 1)"
           fi
 
-          rm -f "$RUNNER_TEMP/$ASSET"
+          COMMIT_LOG=""
+          if [ -n "$PREV_SHA" ] && [ "$PREV_SHA" != "$SHORT_SHA" ] && git cat-file -e "${PREV_SHA}^{commit}" 2>/dev/null; then
+            COMMIT_LOG="$(git log "${PREV_SHA}..HEAD" --no-merges --pretty=format:"%s" 2>/dev/null || true)"
+          else
+            COMMIT_LOG="$(git log -n 10 --no-merges --pretty=format:"%s" 2>/dev/null || true)"
+          fi
+
+          WHATS_NEW=""
+          FIXES=""
+          while IFS= read -r subject; do
+            [ -z "$subject" ] && continue
+            if printf '%s' "$subject" | grep -Eiq '^(fix|bugfix|hotfix)(\([^)]*\))?!?:|\b(fix|fixed|fixes|resolve|resolved|patch|patched|503|error|bug)\b'; then
+              FIXES="${FIXES}- ${subject}"$'\n'
+            else
+              WHATS_NEW="${WHATS_NEW}- ${subject}"$'\n'
+            fi
+          done <<< "$COMMIT_LOG"
+
+          {
+            echo "Every session leaves a record. Log the albums you listen to during gym sessions, track attendance streaks, and build a lasting listening archive on Android."
+            echo ""
+            echo "## What's New"
+            if [ -n "$RELEASE_NOTES_INPUT" ]; then
+              printf '%s\n' "$RELEASE_NOTES_INPUT"
+            fi
+            if [ -n "$WHATS_NEW" ]; then
+              printf '%s' "$WHATS_NEW"
+            elif [ -z "$RELEASE_NOTES_INPUT" ]; then
+              echo "- Latest signed Android build with updated web & search improvements."
+            fi
+            echo ""
+            echo "## Fixes"
+            if [ -n "$FIXES" ]; then
+              printf '%s' "$FIXES"
+            else
+              echo "- Stability and reliability updates included in this build."
+            fi
+            echo ""
+            echo "## Features"
+            echo "- **Listening Diary**: Log one or multiple albums per gym visit, or record **None** for sessions without music."
+            echo "- **Gym Attendance**: Track current and longest streaks with monthly and yearly attendance calendars."
+            echo "- **Multi-Source Album Search**: Fast Apple iTunes search with MusicBrainz fallback, typo tolerance, and song-to-album lookup."
+            echo "- **Listening Statistics**: Explore top albums, top artists, repeat listening rates, and music vs. no-music sessions."
+            echo "- **Offline-First & Cloud Sync**: Local IndexedDB guest mode with an offline sync queue and optional account sync."
+            echo "- **Native Google Sign-In**: Sign in natively with Google or Email/Password on Android."
+            echo ""
+            echo "## Install & Update"
+            echo "- Download \`${ASSET}\` below and install it on your Android device."
+            echo "- Already installed? Install this APK **over** your existing app (do not uninstall) to keep your local diary intact."
+            echo "- Web App: [disclog.ai.studio](https://disclog.ai.studio/)"
+            echo ""
+            echo "---"
+            echo "Package ID: \`com.s44.disclog\` · Built from commit \`${SHORT_SHA}\`."
+          } > "$NOTES_FILE"
+
+          cp "$SRC_APK" "$RUNNER_TEMP/$ASSET"
+
+          if [ "$RELEASE_EXISTS" = "true" ]; then
+            gh release upload "$TAG" "$RUNNER_TEMP/$ASSET" --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes-file "$NOTES_FILE" --latest
+          else
+            gh release create "$TAG" "$RUNNER_TEMP/$ASSET" \
+              --target "$GITHUB_SHA" \
+              --title "$TITLE" \
+              --notes-file "$NOTES_FILE" \
+              --latest
+          fi
+
+          rm -f "$RUNNER_TEMP/$ASSET" "$NOTES_FILE"
