@@ -86,7 +86,7 @@ export function buildSearchCacheKey(
     ? (options.storefront?.trim().toUpperCase() || getItunesStorefront())
     : undefined;
 
-  const parts = [`v3:rg`, `p=${effectiveOrder.join(',') || 'none'}`];
+  const parts = [`v5:rg`, `p=${effectiveOrder.join(',') || 'none'}`];
   if (storefront) {
     parts.push(`sf=${storefront}`);
   }

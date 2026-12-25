@@ -20,13 +20,19 @@ import {
   upgradeItunesArtworkUrl,
 } from '../artwork.ts';
 import {
+  hasRelevantFullAlbumResult,
   hasRelevantResult,
+  isCandidateRelevant,
+  isSongCandidateRelevant,
   normalizeMatchText,
   rankAndDeduplicateResults,
+  scoreAlbumCandidate,
+  tokenFuzzySimilarity,
 } from '../../server/providers/matching.ts';
 import {
   DEFAULT_ITUNES_STOREFRONT,
   getItunesStorefront,
+  searchItunesAlbums,
 } from '../../server/providers/itunes.ts';
 import {
   buildSearchCacheKey,
@@ -1083,4 +1089,931 @@ test('Orchestrator cools down overloaded fallback provider and skips fallback on
   });
   assert.equal(mbCalls, 1);
 });
+
+test('hasRelevantResult rejects artist-only and karaoke/cover false positives while preserving real albums and editions', () => {
+  const result = (
+    id: string,
+    title: string,
+    artistName: string,
+    primaryType = 'Album',
+    releaseDate = '1991-11-26',
+  ): MusicBrainzSearchResult => ({
+    musicbrainzReleaseGroupId: `itunes:album:${id}`,
+    musicbrainzReleaseId: null,
+    title,
+    artistName,
+    releaseDate,
+    artworkUrl: '',
+    trackCount: 12,
+    primaryType,
+    score: 0,
+    provider: 'itunes',
+  });
+
+  // Previously failing false positives MUST be rejected
+  assert.equal(
+    hasRelevantResult('Dangerous Michael Jackson', [
+      result('1', "Michael Jackson's Vision", 'Michael Jackson', 'Album', '2010-11-22'),
+      result('2', 'Diamonds are Invincible', 'Michael Jackson & Mark Ronson', 'Album', '2018-08-29'),
+      result('3', 'Slave to the Rhythm (Audien Remix Radio Edit)', 'Michael Jackson', 'Single', '2014-05-02'),
+      result('4', 'Dangerous', 'Yandel', 'Album', '2015-11-06'),
+      result(
+        '5',
+        'Dangerous (Originally Performed by Michael Jackson) [Instrumental Version]',
+        'Troy Tha Studio Rat',
+        'Album',
+        '2026-01-01',
+      ),
+    ]),
+    false,
+  );
+
+  assert.equal(
+    hasRelevantResult('Blonde Frank Ocean', [
+      result('10', 'Novacane', 'Frank Ocean', 'Album', '2011-05-31'),
+      result('11', 'Swim Good', 'Frank Ocean', 'Album', '2011-10-18'),
+      result('12', 'Thinkin Bout You', 'Frank Ocean', 'Album', '2012-04-17'),
+    ]),
+    false,
+  );
+
+  // Actual albums and alternate editions MUST be accepted
+  assert.equal(
+    hasRelevantResult('Dangerous Michael Jackson', [
+      result('322847038', 'Dangerous', 'Michael Jackson', 'Album', '1991-11-26'),
+    ]),
+    true,
+  );
+  assert.equal(
+    hasRelevantResult('Dangerous Michael Jackson', [
+      result('655260476', 'Dangerous (Special Edition)', 'Michael Jackson', 'Album', '2001-10-16'),
+    ]),
+    true,
+  );
+  assert.equal(
+    hasRelevantResult('Blonde Frank Ocean', [
+      result('1146195596', 'Blonde', 'Frank Ocean', 'Album', '2016-08-20'),
+    ]),
+    true,
+  );
+
+  // Tamil albums (including spaced vs dotted initials) and multi-decade classics
+  assert.equal(
+    hasRelevantResult('Alaipayuthey A R Rahman', [
+      result('20', 'Alaipayuthey (Original Motion Picture Soundtrack)', 'A. R. Rahman', 'Album', '2000-03-14'),
+    ]),
+    true,
+  );
+  assert.equal(
+    hasRelevantResult('Alaipayuthey A R Rahman', [
+      result('21', 'Alaipayuthey', 'Ambi Subramaniam', 'Album', '2022-01-01'),
+    ]),
+    false,
+  );
+  assert.equal(
+    hasRelevantResult('Paiyaa Yuvan Shankar Raja', [
+      result('22', 'Paiyaa (Original Motion Picture Soundtrack)', 'Yuvan Shankar Raja', 'Album', '2010-02-12'),
+    ]),
+    true,
+  );
+  assert.equal(
+    hasRelevantResult('Vikram Anirudh', [
+      result('23', 'Vikram (Original Motion Picture Soundtrack)', 'Anirudh Ravichander', 'Album', '2022-05-15'),
+    ]),
+    true,
+  );
+  // Singles alone satisfy hasRelevantResult but NOT hasRelevantFullAlbumResult (so recovery triggers)
+  assert.equal(
+    hasRelevantResult('Vikram Anirudh', [
+      result('24', 'Pathala Pathala (From "Vikram")', 'Anirudh Ravichander', 'Single', '2022-05-11'),
+    ]),
+    true,
+  );
+  assert.equal(
+    hasRelevantFullAlbumResult('Vikram Anirudh', [
+      result('24', 'Pathala Pathala (From "Vikram")', 'Anirudh Ravichander', 'Single', '2022-05-11'),
+    ]),
+    false,
+  );
+
+  assert.equal(
+    hasRelevantResult('Thriller Michael Jackson', [
+      result('25', 'Thriller', 'Michael Jackson', 'Album', '1982-11-30'),
+    ]),
+    true,
+  );
+  assert.equal(
+    hasRelevantResult('Abbey Road The Beatles', [
+      result('26', 'Abbey Road (Remastered)', 'The Beatles', 'Album', '1969-09-26'),
+      result('27', 'Abbey Road (Super Deluxe Edition)', 'The Beatles', 'Album', '2019-09-27'),
+    ]),
+    true,
+  );
+  assert.equal(
+    hasRelevantResult('OK Computer Radiohead', [
+      result('28', 'OK Computer OKNOTOK 1997 2017', 'Radiohead', 'Album', '2017-06-23'),
+    ]),
+    true,
+  );
+
+  // Pure artist and single-token searches continue to work
+  assert.equal(
+    isCandidateRelevant('Michael Jackson', result('25', 'Thriller', 'Michael Jackson', 'Album', '1982-11-30')),
+    true,
+  );
+  assert.equal(
+    isCandidateRelevant('Thriller', result('25', 'Thriller', 'Michael Jackson', 'Album', '1982-11-30')),
+    true,
+  );
+  assert.equal(
+    isCandidateRelevant('Abbey Road', result('26', 'Abbey Road (2019 Mix)', 'The Beatles', 'Album', '1969-09-26')),
+    true,
+  );
+  assert.equal(
+    isCandidateRelevant('OK Computer', result('28', 'OK Computer', 'Radiohead', 'Album', '1997-06-16')),
+    true,
+  );
+});
+
+test('Apple song-to-album recovery retrieves missing albums, deduplicates IDs, preserves editions, and skips noise', async () => {
+  const jsonResponse = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+    });
+
+  // 1) "Dangerous Michael Jackson": album search misses it, song search returns 5 tracks (duplicates) + karaoke noise
+  const calls: string[] = [];
+  const mjFetch: typeof fetch = async (input) => {
+    const url = String(input);
+    calls.push(url);
+    const parsed = new URL(url);
+    if (parsed.pathname === '/search' && parsed.searchParams.get('entity') === 'album') {
+      return jsonResponse({
+        results: [
+          {
+            wrapperType: 'collection',
+            collectionType: 'Album',
+            collectionId: 4001,
+            artistName: 'Michael Jackson',
+            collectionName: "Michael Jackson's Vision",
+            releaseDate: '2010-11-22T08:00:00Z',
+            trackCount: 42,
+            artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/vision/100x100bb.jpg',
+          },
+          {
+            wrapperType: 'collection',
+            collectionType: 'Album',
+            collectionId: 4002,
+            artistName: 'Troy Tha Studio Rat',
+            collectionName: 'Dangerous (Originally Performed by Michael Jackson) [Instrumental Version]',
+            releaseDate: '2026-01-01T08:00:00Z',
+            trackCount: 1,
+          },
+        ],
+      });
+    }
+    if (parsed.pathname === '/search' && parsed.searchParams.get('entity') === 'song') {
+      return jsonResponse({
+        results: [
+          { wrapperType: 'track', kind: 'song', collectionId: 322847038, collectionName: 'Dangerous', artistName: 'Michael Jackson', trackName: 'Jam' },
+          { wrapperType: 'track', kind: 'song', collectionId: 322847038, collectionName: 'Dangerous', artistName: 'Michael Jackson', trackName: 'Black or White' },
+          { wrapperType: 'track', kind: 'song', collectionId: 322847038, collectionName: 'Dangerous', artistName: 'Michael Jackson', trackName: 'Remember the Time' },
+          { wrapperType: 'track', kind: 'song', collectionId: 655260476, collectionName: 'Dangerous (Special Edition)', artistName: 'Michael Jackson', trackName: 'Heal the World' },
+          { wrapperType: 'track', kind: 'song', collectionId: 999001, collectionName: 'Dangerous (Karaoke Tribute)', artistName: 'Karaoke Stars', trackName: 'Dangerous' },
+          { wrapperType: 'track', kind: 'song', collectionId: 999002, collectionName: 'Dangerous - Single', artistName: 'VOLT VISION', trackName: 'Dangerous' },
+        ],
+      });
+    }
+    if (parsed.pathname === '/lookup') {
+      assert.equal(parsed.searchParams.get('entity'), 'album');
+      assert.equal(parsed.searchParams.get('country'), 'IN');
+      // Duplicate collectionId 322847038 must only appear once, and noise/unrelated single excluded
+      assert.equal(parsed.searchParams.get('id'), '322847038,655260476');
+      return jsonResponse({
+        results: [
+          {
+            wrapperType: 'collection',
+            collectionType: 'Album',
+            collectionId: 322847038,
+            artistName: 'Michael Jackson',
+            collectionName: 'Dangerous',
+            releaseDate: '1991-11-26T08:00:00Z',
+            trackCount: 14,
+            artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/mj-dangerous/100x100bb.jpg',
+            collectionViewUrl: 'https://music.apple.com/in/album/dangerous/322847038',
+          },
+          {
+            wrapperType: 'collection',
+            collectionType: 'Album',
+            collectionId: 655260476,
+            artistName: 'Michael Jackson',
+            collectionName: 'Dangerous (Special Edition)',
+            releaseDate: '2001-10-16T08:00:00Z',
+            trackCount: 14,
+            artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/mj-dangerous-se/100x100bb.jpg',
+          },
+        ],
+      });
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  };
+
+  const mjOutcome = await searchItunesAlbums('Dangerous Michael Jackson', {
+    storefront: 'IN',
+    fetchFn: mjFetch,
+  });
+  assert.equal(mjOutcome.ok, true);
+  assert.equal(calls.length, 3);
+  if (mjOutcome.ok) {
+    assert.equal(mjOutcome.results[0].title, 'Dangerous');
+    assert.equal(mjOutcome.results[0].artistName, 'Michael Jackson');
+    assert.equal(mjOutcome.results[0].releaseDate, '1991-11-26');
+    assert.equal(mjOutcome.results[0].trackCount, 14);
+    assert.ok(mjOutcome.results[0].artworkUrl.endsWith('/1200x1200bb.jpg'));
+    assert.ok(mjOutcome.results[0].artworkThumbUrl?.endsWith('/300x300bb.jpg'));
+    assert.equal(mjOutcome.results[0].externalUrl, 'https://music.apple.com/in/album/dangerous/322847038');
+    // Alternate edition must be preserved too
+    assert.ok(mjOutcome.results.some((r) => r.title === 'Dangerous (Special Edition)'));
+    // Karaoke/instrumental cover must be pushed below real albums
+    const noiseIdx = mjOutcome.results.findIndex((r) => r.artistName === 'Troy Tha Studio Rat');
+    assert.ok(noiseIdx > 1);
+  }
+
+  // 2) "Blonde Frank Ocean" recovery + partial lookup failure (1 of 2 IDs returned)
+  const blondeFetch: typeof fetch = async (input) => {
+    const parsed = new URL(String(input));
+    if (parsed.pathname === '/search' && parsed.searchParams.get('entity') === 'album') {
+      return jsonResponse({
+        results: [
+          { wrapperType: 'collection', collectionType: 'Album', collectionId: 5001, artistName: 'Frank Ocean', collectionName: 'Novacane', releaseDate: '2011-05-31T08:00:00Z', trackCount: 1 },
+        ],
+      });
+    }
+    if (parsed.pathname === '/search' && parsed.searchParams.get('entity') === 'song') {
+      return jsonResponse({
+        results: [
+          { wrapperType: 'track', kind: 'song', collectionId: 1146195596, collectionName: 'Blonde', artistName: 'Frank Ocean', trackName: 'Nikes' },
+          { wrapperType: 'track', kind: 'song', collectionId: 1146195999, collectionName: 'Blonde (Deluxe)', artistName: 'Frank Ocean', trackName: 'Ivy' },
+        ],
+      });
+    }
+    return jsonResponse({
+      results: [
+        {
+          wrapperType: 'collection',
+          collectionType: 'Album',
+          collectionId: 1146195596,
+          artistName: 'Frank Ocean',
+          collectionName: 'Blonde',
+          releaseDate: '2016-08-20T08:00:00Z',
+          trackCount: 17,
+          artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/blonde/100x100bb.jpg',
+        },
+      ],
+    });
+  };
+  const blondeRes = await searchItunesAlbums('Blonde Frank Ocean', {
+    storefront: 'IN',
+    fetchFn: blondeFetch,
+  });
+  assert.equal(blondeRes.ok, true);
+  if (blondeRes.ok) {
+    assert.equal(blondeRes.results[0].title, 'Blonde');
+    assert.equal(blondeRes.results[0].releaseDate, '2016-08-20');
+  }
+
+  // 3) Tamil soundtrack recovery: Alaipayuthey, Paiyaa, Vikram
+  const tamilCases = [
+    { query: 'Alaipayuthey A R Rahman', id: 7001, title: 'Alaipayuthey (Original Motion Picture Soundtrack)', artist: 'A. R. Rahman', date: '2000-03-14' },
+    { query: 'Paiyaa Yuvan Shankar Raja', id: 7002, title: 'Paiyaa (Original Motion Picture Soundtrack)', artist: 'Yuvan Shankar Raja', date: '2010-02-12' },
+    { query: 'Vikram Anirudh', id: 7003, title: 'Vikram (Original Motion Picture Soundtrack)', artist: 'Anirudh Ravichander', date: '2022-05-15' },
+  ];
+  for (const tc of tamilCases) {
+    const tcFetch: typeof fetch = async (input) => {
+      const parsed = new URL(String(input));
+      if (parsed.pathname === '/search' && parsed.searchParams.get('entity') === 'album') {
+        return jsonResponse({
+          results: [
+            { wrapperType: 'collection', collectionType: 'Album', collectionId: tc.id + 100, artistName: tc.artist, collectionName: 'Unrelated Single - Single', releaseDate: '2023-01-01T08:00:00Z', trackCount: 1 },
+          ],
+        });
+      }
+      if (parsed.pathname === '/search' && parsed.searchParams.get('entity') === 'song') {
+        return jsonResponse({
+          results: [
+            { wrapperType: 'track', kind: 'song', collectionId: tc.id, collectionName: tc.title, artistName: tc.artist, trackName: 'Title Track' },
+          ],
+        });
+      }
+      return jsonResponse({
+        results: [
+          {
+            wrapperType: 'collection',
+            collectionType: 'Album',
+            collectionId: tc.id,
+            artistName: tc.artist,
+            collectionName: tc.title,
+            releaseDate: `${tc.date}T08:00:00Z`,
+            trackCount: 8,
+            artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/tamil/100x100bb.jpg',
+          },
+        ],
+      });
+    };
+    const tcRes = await searchItunesAlbums(tc.query, { storefront: 'IN', fetchFn: tcFetch });
+    assert.equal(tcRes.ok, true);
+    if (tcRes.ok) {
+      assert.equal(tcRes.results[0].title, tc.title);
+      assert.equal(tcRes.results[0].artistName, tc.artist);
+      assert.equal(tcRes.results[0].releaseDate, tc.date);
+    }
+  }
+
+  // 4) Strong entity=album hits (Thriller, Abbey Road, OK Computer) do NOT trigger extra recovery calls
+  const classicCases = [
+    { query: 'Thriller Michael Jackson', id: 8001, title: 'Thriller', artist: 'Michael Jackson', date: '1982-11-30' },
+    { query: 'Abbey Road The Beatles', id: 8002, title: 'Abbey Road (Remastered)', artist: 'The Beatles', date: '1969-09-26' },
+    { query: 'OK Computer Radiohead', id: 8003, title: 'OK Computer', artist: 'Radiohead', date: '1997-06-16' },
+  ];
+  for (const cc of classicCases) {
+    let fetchCount = 0;
+    const ccFetch: typeof fetch = async () => {
+      fetchCount += 1;
+      return jsonResponse({
+        results: [
+          {
+            wrapperType: 'collection',
+            collectionType: 'Album',
+            collectionId: cc.id,
+            artistName: cc.artist,
+            collectionName: cc.title,
+            releaseDate: `${cc.date}T08:00:00Z`,
+            trackCount: 10,
+          },
+        ],
+      });
+    };
+    const ccRes = await searchItunesAlbums(cc.query, { storefront: 'IN', fetchFn: ccFetch });
+    assert.equal(ccRes.ok, true);
+    assert.equal(fetchCount, 1);
+  }
+
+  // 5) Failed lookup with empty album search returns error so orchestrator falls back to MusicBrainz
+  const failedLookupFetch: typeof fetch = async (input) => {
+    const parsed = new URL(String(input));
+    if (parsed.pathname === '/search' && parsed.searchParams.get('entity') === 'album') {
+      return jsonResponse({ results: [] });
+    }
+    if (parsed.pathname === '/search' && parsed.searchParams.get('entity') === 'song') {
+      return jsonResponse({
+        results: [
+          { wrapperType: 'track', kind: 'song', collectionId: 322847038, collectionName: 'Dangerous', artistName: 'Michael Jackson', trackName: 'Jam' },
+        ],
+      });
+    }
+    return jsonResponse({ error: 'internal' }, 500);
+  };
+  const failedRes = await searchItunesAlbums('Dangerous Michael Jackson', {
+    storefront: 'IN',
+    fetchFn: failedLookupFetch,
+  });
+  assert.equal(failedRes.ok, false);
+
+  // 6) Aborted signal stops immediately without issuing recovery requests
+  const abortController = new AbortController();
+  let abortedCalls = 0;
+  const abortFetch: typeof fetch = async () => {
+    abortedCalls += 1;
+    abortController.abort();
+    return jsonResponse({ results: [] });
+  };
+  const abortedRes = await searchItunesAlbums('Dangerous Michael Jackson', {
+    storefront: 'IN',
+    signal: abortController.signal,
+    fetchFn: abortFetch,
+  });
+  assert.equal(abortedRes.ok, false);
+  assert.equal(abortedCalls, 1);
+});
+
+test('Orchestrator falls back to MusicBrainz after Apple recovery fails and uses v5:rg cache namespace', async () => {
+  const mbDangerous: MusicBrainzSearchResult = {
+    musicbrainzReleaseGroupId: 'mb-dangerous-1991',
+    musicbrainzReleaseId: null,
+    title: 'Dangerous',
+    artistName: 'Michael Jackson',
+    releaseDate: '1991-11-26',
+    artworkUrl: '',
+    trackCount: 14,
+    primaryType: 'Album',
+    score: 100,
+    provider: 'musicbrainz',
+  };
+  const poisonedVision: MusicBrainzSearchResult = {
+    musicbrainzReleaseGroupId: 'itunes:album:4001',
+    musicbrainzReleaseId: null,
+    title: "Michael Jackson's Vision",
+    artistName: 'Michael Jackson',
+    releaseDate: '2010-11-22',
+    artworkUrl: '',
+    trackCount: 42,
+    primaryType: 'Album',
+    score: 57,
+    provider: 'itunes',
+  };
+
+  const cacheKeyInfo = buildSearchCacheKey('Dangerous Michael Jackson', {
+    order: ['itunes', 'musicbrainz'],
+    storefront: 'IN',
+    registry: {
+      itunes: { name: 'itunes', isConfigured: () => true, searchAlbums: async () => ({ ok: true, provider: 'itunes', results: [], cached: false, latencyMs: 1 }) },
+      musicbrainz: { name: 'musicbrainz', isConfigured: () => true, searchAlbums: async () => ({ ok: true, provider: 'musicbrainz', results: [], cached: false, latencyMs: 1 }) },
+      spotify: { name: 'spotify', isConfigured: () => false, searchAlbums: async () => ({ ok: true, provider: 'spotify', results: [], cached: false, latencyMs: 1 }) },
+    },
+  });
+  assert.ok(cacheKeyInfo.cacheKey.startsWith('v5:rg:'));
+  assert.equal(cacheKeyInfo.cacheKey.startsWith('v4:rg:'), false);
+  assert.equal(cacheKeyInfo.cacheKey.startsWith('v3:rg:'), false);
+
+  // Old v4:rg and v3:rg entries MUST be ignored by both memory and PostgreSQL cache paths
+  const oldV4Key = cacheKeyInfo.cacheKey.replace(/^v5:rg:/, 'v4:rg:');
+  const oldV3Key = cacheKeyInfo.cacheKey.replace(/^v5:rg:/, 'v3:rg:');
+  const readKeys: string[] = [];
+  const writtenKeys: string[] = [];
+  const memCache = new Map([
+    [
+      oldV4Key,
+      {
+        provider: 'itunes' as MetadataProviderName,
+        storefront: 'IN',
+        fallbackUsed: false,
+        attemptedProviders: ['itunes' as MetadataProviderName],
+        results: [poisonedVision],
+        expiresAt: Date.now() + 60_000,
+      },
+    ],
+    [
+      oldV3Key,
+      {
+        provider: 'itunes' as MetadataProviderName,
+        storefront: 'IN',
+        fallbackUsed: false,
+        attemptedProviders: ['itunes' as MetadataProviderName],
+        results: [poisonedVision],
+        expiresAt: Date.now() + 60_000,
+      },
+    ],
+  ]);
+
+  const cacheAdapter: SearchCacheAdapter = {
+    getFresh: async (key) => {
+      readKeys.push(key);
+      return key === oldV4Key || key === oldV3Key ? [poisonedVision] : null;
+    },
+    getStale: async (key) => (key === oldV4Key || key === oldV3Key ? [poisonedVision] : null),
+    set: async (key) => {
+      writtenKeys.push(key);
+    },
+  };
+
+  let mbCalls = 0;
+  const registry: Record<MetadataProviderName, MetadataProvider> = {
+    itunes: {
+      name: 'itunes',
+      isConfigured: () => true,
+      searchAlbums: async () => ({
+        ok: true,
+        provider: 'itunes',
+        results: [poisonedVision],
+        cached: false,
+        latencyMs: 5,
+      }),
+    },
+    musicbrainz: {
+      name: 'musicbrainz',
+      isConfigured: () => true,
+      searchAlbums: async () => {
+        mbCalls += 1;
+        return {
+          ok: true,
+          provider: 'musicbrainz',
+          results: [mbDangerous],
+          cached: false,
+          latencyMs: 8,
+        };
+      },
+    },
+    spotify: {
+      name: 'spotify',
+      isConfigured: () => false,
+      searchAlbums: async () => ({ ok: true, provider: 'spotify', results: [], cached: false, latencyMs: 1 }),
+    },
+  };
+
+  const res = await searchAlbumsMultiProvider('Dangerous Michael Jackson', {
+    forceOrder: ['itunes', 'musicbrainz'],
+    storefront: 'IN',
+    registry,
+    cacheAdapter,
+    memCache,
+    inFlightMap: new Map(),
+  });
+
+  assert.equal(mbCalls, 1);
+  assert.equal(res.fallbackUsed, true);
+  assert.equal(res.provider, 'musicbrainz');
+  assert.equal(res.results[0].title, 'Dangerous');
+  assert.ok(readKeys.every((k) => k.startsWith('v5:rg:')));
+  assert.deepEqual(writtenKeys, [cacheKeyInfo.cacheKey]);
+  assert.ok(memCache.has(cacheKeyInfo.cacheKey));
+});
+
+test('Typo-tolerant album matching handles spelling errors, keeps exact matches ranked higher, and rejects wrong artists or short fuzz', () => {
+  const album = (
+    id: string,
+    title: string,
+    artistName: string,
+    primaryType = 'Album',
+    releaseDate = '2025-01-31',
+  ): MusicBrainzSearchResult => ({
+    musicbrainzReleaseGroupId: `itunes:album:${id}`,
+    musicbrainzReleaseId: null,
+    title,
+    artistName,
+    releaseDate,
+    artworkUrl: '',
+    trackCount: 12,
+    primaryType,
+    score: 0,
+    provider: 'itunes',
+  });
+
+  // Token-level similarity thresholds
+  assert.ok(tokenFuzzySimilarity('dangrous', 'dangerous') >= 0.75);
+  assert.ok(tokenFuzzySimilarity('hury', 'hurry') >= 0.8);
+  assert.ok(tokenFuzzySimilarity('tomorow', 'tomorrow') >= 0.75);
+  assert.ok(tokenFuzzySimilarity('alayipayuthey', 'alaipayuthey') >= 0.75);
+  // Conservative on short & numeric tokens
+  assert.equal(tokenFuzzySimilarity('ok', 'oz'), 0);
+  assert.equal(tokenFuzzySimilarity('kid', 'lid'), 0);
+  assert.equal(tokenFuzzySimilarity('love', 'live'), 0);
+  assert.equal(tokenFuzzySimilarity('505', '506'), 0);
+  assert.equal(tokenFuzzySimilarity('dangerous', 'generous'), 0);
+
+  // Requested typo examples
+  const dangerous = album('1', 'Dangerous', 'Michael Jackson', 'Album', '1991-11-26');
+  const hurryUp = album('2', 'Hurry Up Tomorrow', 'The Weeknd', 'Album', '2025-01-31');
+  const kissLand = album('3', 'Kiss Land', 'The Weeknd', 'Album', '2013-09-10');
+  const alaipayuthey = album('4', 'Alaipayuthey (Original Motion Picture Soundtrack)', 'A. R. Rahman', 'Album', '2000-03-14');
+
+  assert.equal(hasRelevantResult('Dangrous Michael Jackson', [dangerous]), true);
+  assert.equal(hasRelevantResult('Hury Up Tomorow The Weeknd', [hurryUp]), true);
+  assert.equal(hasRelevantResult('Kiss Land The Weeknd', [kissLand]), true);
+  assert.equal(hasRelevantResult('The Weeknd Kiss Land', [kissLand]), true);
+  assert.equal(hasRelevantResult('Alayipayuthey A R Rahman', [alaipayuthey]), true);
+
+  // Artist-only hits must STILL be rejected even with fuzzy matching enabled
+  const mjVision = album('5', "Michael Jackson's Vision", 'Michael Jackson', 'Album', '2010-11-22');
+  assert.equal(hasRelevantResult('Dangrous Michael Jackson', [mjVision]), false);
+  const starboy = album('6', 'Starboy', 'The Weeknd', 'Album', '2016-11-25');
+  assert.equal(hasRelevantResult('Hury Up Tomorow The Weeknd', [starboy]), false);
+
+  // Wrong artist with similar/exact album title MUST be rejected
+  assert.equal(hasRelevantResult('Dangrous Pink Floyd', [dangerous]), false);
+  assert.equal(hasRelevantResult('Dangerous Coldplay', [dangerous]), false);
+  assert.equal(hasRelevantResult('Hury Up Tomorow Drake', [hurryUp]), false);
+
+  // Very short queries must not fuzzily match unrelated titles
+  assert.equal(hasRelevantResult('ok', [album('7', 'oz', 'Artist')]), false);
+  assert.equal(hasRelevantResult('kid', [album('8', 'lid', 'Artist')]), false);
+  assert.equal(hasRelevantResult('505', [album('9', '506', 'Arctic Monkeys')]), false);
+
+  // Exact matches must always rank strictly above fuzzy matches
+  const exactScore = scoreAlbumCandidate('Dangerous Michael Jackson', dangerous);
+  const fuzzyScore = scoreAlbumCandidate('Dangrous Michael Jackson', dangerous);
+  assert.ok(exactScore > fuzzyScore);
+
+  const exactAlbum = album('10', 'Dangerous', 'Michael Jackson', 'Album', '1991-11-26');
+  const nearAlbum = album('11', 'Dangerus', 'Michael Jackson', 'Album', '1991-11-26');
+  const ranked = rankAndDeduplicateResults('Dangerous Michael Jackson', [nearAlbum, exactAlbum]);
+  assert.equal(ranked[0].title, 'Dangerous');
+});
+
+test('Song-to-album lookup resolves tracks to canonical parent albums, handles compilations/singles, and falls back when unmatched', async () => {
+  const jsonResponse = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+    });
+
+  // 1) Open Hearts The Weeknd -> Hurry Up Tomorrow (beats compilation, single, artist-only track, and karaoke noise)
+  const openHeartsFetch: typeof fetch = async (input) => {
+    const parsed = new URL(String(input));
+    if (parsed.pathname === '/search' && parsed.searchParams.get('entity') === 'album') {
+      return jsonResponse({
+        results: [
+          {
+            wrapperType: 'collection',
+            collectionType: 'Album',
+            collectionId: 9001,
+            artistName: 'The Weeknd',
+            collectionName: 'Starboy',
+            releaseDate: '2016-11-25T08:00:00Z',
+            trackCount: 18,
+          },
+          {
+            wrapperType: 'collection',
+            collectionType: 'Album',
+            collectionId: 9002,
+            artistName: 'The Weeknd',
+            collectionName: 'Open Hearts - Single',
+            releaseDate: '2025-01-31T08:00:00Z',
+            trackCount: 1,
+          },
+        ],
+      });
+    }
+    if (parsed.pathname === '/search' && parsed.searchParams.get('entity') === 'song') {
+      return jsonResponse({
+        results: [
+          { wrapperType: 'track', kind: 'song', collectionId: 1793654348, collectionName: 'Hurry Up Tomorrow', artistName: 'The Weeknd', trackName: 'Open Hearts' },
+          { wrapperType: 'track', kind: 'song', collectionId: 1793654348, collectionName: 'Hurry Up Tomorrow', artistName: 'The Weeknd', trackName: 'Open Hearts' },
+          { wrapperType: 'track', kind: 'song', collectionId: 9003, collectionName: 'Top Pop Hits 2025', artistName: 'Various Artists', trackName: 'Open Hearts' },
+          { wrapperType: 'track', kind: 'song', collectionId: 9004, collectionName: 'After Hours', artistName: 'The Weeknd', trackName: 'Blinding Lights' },
+          { wrapperType: 'track', kind: 'song', collectionId: 9005, collectionName: 'Karaoke Hits', artistName: 'Karaoke Stars', trackName: 'Open Hearts (Karaoke Version)' },
+        ],
+      });
+    }
+    if (parsed.pathname === '/lookup') {
+      // Studio album (1793654348) must be deduplicated; noise and artist-only song (9004) excluded
+      const ids = parsed.searchParams.get('id')?.split(',') ?? [];
+      assert.equal(ids[0], '1793654348');
+      assert.equal(ids.includes('9004'), false);
+      assert.equal(ids.includes('9005'), false);
+      assert.equal(new Set(ids).size, ids.length);
+      return jsonResponse({
+        results: [
+          {
+            wrapperType: 'collection',
+            collectionType: 'Album',
+            collectionId: 1793654348,
+            artistName: 'The Weeknd',
+            collectionName: 'Hurry Up Tomorrow',
+            releaseDate: '2025-01-31T08:00:00Z',
+            trackCount: 22,
+            artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/hut/100x100bb.jpg',
+          },
+          {
+            wrapperType: 'collection',
+            collectionType: 'Compilation',
+            collectionId: 9003,
+            artistName: 'Various Artists',
+            collectionName: 'Top Pop Hits 2025',
+            releaseDate: '2025-02-01T08:00:00Z',
+            trackCount: 30,
+          },
+        ],
+      });
+    }
+    throw new Error(`Unexpected URL: ${input}`);
+  };
+
+  const ohOutcome = await searchItunesAlbums('Open Hearts The Weeknd', {
+    storefront: 'IN',
+    fetchFn: openHeartsFetch,
+  });
+  assert.equal(ohOutcome.ok, true);
+  if (ohOutcome.ok) {
+    assert.equal(ohOutcome.results[0].title, 'Hurry Up Tomorrow');
+    assert.equal(ohOutcome.results[0].artistName, 'The Weeknd');
+    assert.equal(ohOutcome.results[0].matchedBySong, 'Open Hearts');
+    assert.equal(hasRelevantResult('Open Hearts The Weeknd', ohOutcome.results), true);
+  }
+
+  // Orchestrator MUST accept song-matched Hurry Up Tomorrow without discarding it
+  const ohCacheWrites: string[] = [];
+  const ohOrch = await searchAlbumsMultiProvider('Open Hearts The Weeknd', {
+    forceOrder: ['itunes', 'musicbrainz'],
+    storefront: 'IN',
+    registry: {
+      itunes: {
+        name: 'itunes',
+        isConfigured: () => true,
+        searchAlbums: (q, sig) => searchItunesAlbums(q, { storefront: 'IN', signal: sig, fetchFn: openHeartsFetch }),
+      },
+      musicbrainz: {
+        name: 'musicbrainz',
+        isConfigured: () => true,
+        searchAlbums: async () => {
+          throw new Error('MusicBrainz fallback should not run when iTunes song-to-album succeeds');
+        },
+      },
+      spotify: {
+        name: 'spotify',
+        isConfigured: () => false,
+        searchAlbums: async () => ({ ok: true, provider: 'spotify', results: [], cached: false, latencyMs: 1 }),
+      },
+    },
+    cacheAdapter: {
+      getFresh: async () => null,
+      getStale: async () => null,
+      set: async (k) => { ohCacheWrites.push(k); },
+    },
+    memCache: new Map(),
+    inFlightMap: new Map(),
+  });
+  assert.equal(ohOrch.provider, 'itunes');
+  assert.equal(ohOrch.fallbackUsed, false);
+  assert.equal(ohOrch.results[0].title, 'Hurry Up Tomorrow');
+  assert.ok(ohCacheWrites[0].startsWith('v5:rg:'));
+
+  // 2) Blinding Lights The Weeknd -> After Hours (ranked above The Highlights compilation & Single)
+  const blFetch: typeof fetch = async (input) => {
+    const parsed = new URL(String(input));
+    if (parsed.pathname === '/search' && parsed.searchParams.get('entity') === 'album') {
+      return jsonResponse({
+        results: [
+          { wrapperType: 'collection', collectionType: 'Album', collectionId: 1489, artistName: 'The Weeknd', collectionName: 'Blinding Lights - Single', releaseDate: '2019-11-29T08:00:00Z', trackCount: 1 },
+        ],
+      });
+    }
+    if (parsed.pathname === '/search' && parsed.searchParams.get('entity') === 'song') {
+      return jsonResponse({
+        results: [
+          { wrapperType: 'track', kind: 'song', collectionId: 1551, collectionName: 'The Highlights', artistName: 'The Weeknd', trackName: 'Blinding Lights' },
+          { wrapperType: 'track', kind: 'song', collectionId: 1499, collectionName: 'After Hours', artistName: 'The Weeknd', trackName: 'Blinding Lights' },
+          { wrapperType: 'track', kind: 'song', collectionId: 1503, collectionName: 'After Hours (Deluxe)', artistName: 'The Weeknd', trackName: 'Blinding Lights' },
+        ],
+      });
+    }
+    return jsonResponse({
+      results: [
+        { wrapperType: 'collection', collectionType: 'Album', collectionId: 1499, artistName: 'The Weeknd', collectionName: 'After Hours', releaseDate: '2020-03-20T08:00:00Z', trackCount: 14 },
+        { wrapperType: 'collection', collectionType: 'Album', collectionId: 1503, artistName: 'The Weeknd', collectionName: 'After Hours (Deluxe)', releaseDate: '2020-03-23T08:00:00Z', trackCount: 17 },
+        { wrapperType: 'collection', collectionType: 'Compilation', collectionId: 1551, artistName: 'The Weeknd', collectionName: 'The Highlights', releaseDate: '2021-02-05T08:00:00Z', trackCount: 18 },
+      ],
+    });
+  };
+  const blRes = await searchItunesAlbums('Blinding Lights The Weeknd', { storefront: 'IN', fetchFn: blFetch });
+  assert.equal(blRes.ok, true);
+  if (blRes.ok) {
+    assert.equal(blRes.results[0].title, 'After Hours');
+    assert.ok(blRes.results.some((r) => r.title === 'After Hours (Deluxe)'));
+    const studioIdx = blRes.results.findIndex((r) => r.title === 'After Hours');
+    const compIdx = blRes.results.findIndex((r) => r.title === 'The Highlights');
+    const singleIdx = blRes.results.findIndex((r) => r.title === 'Blinding Lights');
+    assert.ok(studioIdx < compIdx);
+    assert.ok(compIdx < singleIdx);
+  }
+
+  // 3) Starboy The Weeknd -> Starboy directly from entity=album (0 extra API calls)
+  let starboyCalls = 0;
+  const starboyFetch: typeof fetch = async () => {
+    starboyCalls += 1;
+    return jsonResponse({
+      results: [
+        { wrapperType: 'collection', collectionType: 'Album', collectionId: 1440871397, artistName: 'The Weeknd', collectionName: 'Starboy', releaseDate: '2016-11-25T08:00:00Z', trackCount: 18 },
+      ],
+    });
+  };
+  const starboyRes = await searchItunesAlbums('Starboy The Weeknd', { storefront: 'IN', fetchFn: starboyFetch });
+  assert.equal(starboyRes.ok, true);
+  assert.equal(starboyCalls, 1);
+  if (starboyRes.ok) assert.equal(starboyRes.results[0].title, 'Starboy');
+
+  // 4) Nights Frank Ocean -> Blonde; 505 Arctic Monkeys -> Favourite Worst Nightmare
+  const songToAlbumCases = [
+    { query: 'Nights Frank Ocean', track: 'Nights', artist: 'Frank Ocean', albumId: 1146195596, album: 'Blonde', date: '2016-08-20' },
+    { query: '505 Arctic Monkeys', track: '505', artist: 'Arctic Monkeys', albumId: 251499221, album: 'Favourite Worst Nightmare', date: '2007-04-23' },
+  ];
+  for (const sc of songToAlbumCases) {
+    const scFetch: typeof fetch = async (input) => {
+      const parsed = new URL(String(input));
+      if (parsed.pathname === '/search' && parsed.searchParams.get('entity') === 'album') {
+        return jsonResponse({ results: [] });
+      }
+      if (parsed.pathname === '/search' && parsed.searchParams.get('entity') === 'song') {
+        return jsonResponse({
+          results: [
+            { wrapperType: 'track', kind: 'song', collectionId: sc.albumId, collectionName: sc.album, artistName: sc.artist, trackName: sc.track },
+          ],
+        });
+      }
+      return jsonResponse({
+        results: [
+          { wrapperType: 'collection', collectionType: 'Album', collectionId: sc.albumId, artistName: sc.artist, collectionName: sc.album, releaseDate: `${sc.date}T08:00:00Z`, trackCount: 12 },
+        ],
+      });
+    };
+    const scRes = await searchItunesAlbums(sc.query, { storefront: 'IN', fetchFn: scFetch });
+    assert.equal(scRes.ok, true);
+    if (scRes.ok) {
+      assert.equal(scRes.results[0].title, sc.album);
+      assert.equal(scRes.results[0].artistName, sc.artist);
+    }
+  }
+
+  // 5) Song with NO artist supplied ranks canonical studio album ahead of compilation & single
+  const noArtistFetch: typeof fetch = async (input) => {
+    const parsed = new URL(String(input));
+    if (parsed.pathname === '/search' && parsed.searchParams.get('entity') === 'album') {
+      return jsonResponse({ results: [] });
+    }
+    if (parsed.pathname === '/search' && parsed.searchParams.get('entity') === 'song') {
+      return jsonResponse({
+        results: [
+          { wrapperType: 'track', kind: 'song', collectionId: 1499, collectionName: 'After Hours', artistName: 'The Weeknd', trackName: 'Blinding Lights' },
+          { wrapperType: 'track', kind: 'song', collectionId: 1551, collectionName: 'The Highlights', artistName: 'The Weeknd', trackName: 'Blinding Lights' },
+          { wrapperType: 'track', kind: 'song', collectionId: 1489, collectionName: 'Blinding Lights - Single', artistName: 'The Weeknd', trackName: 'Blinding Lights' },
+        ],
+      });
+    }
+    return jsonResponse({
+      results: [
+        { wrapperType: 'collection', collectionType: 'Album', collectionId: 1499, artistName: 'The Weeknd', collectionName: 'After Hours', releaseDate: '2020-03-20T08:00:00Z', trackCount: 14 },
+        { wrapperType: 'collection', collectionType: 'Compilation', collectionId: 1551, artistName: 'The Weeknd', collectionName: 'The Highlights', releaseDate: '2021-02-05T08:00:00Z', trackCount: 18 },
+        { wrapperType: 'collection', collectionType: 'Album', collectionId: 1489, artistName: 'The Weeknd', collectionName: 'Blinding Lights - Single', releaseDate: '2019-11-29T08:00:00Z', trackCount: 1 },
+      ],
+    });
+  };
+  const noArtistRes = await searchItunesAlbums('Blinding Lights', { storefront: 'IN', fetchFn: noArtistFetch });
+  assert.equal(noArtistRes.ok, true);
+  if (noArtistRes.ok) {
+    assert.equal(noArtistRes.results[0].title, 'After Hours');
+  }
+
+  // 6) Song that ONLY appears on a compilation still returns the compilation cleanly
+  const compOnlyFetch: typeof fetch = async (input) => {
+    const parsed = new URL(String(input));
+    if (parsed.pathname === '/search' && parsed.searchParams.get('entity') === 'album') {
+      return jsonResponse({ results: [] });
+    }
+    if (parsed.pathname === '/search' && parsed.searchParams.get('entity') === 'song') {
+      return jsonResponse({
+        results: [
+          { wrapperType: 'track', kind: 'song', collectionId: 555, collectionName: 'Summer Vibes Compilation', artistName: 'IndieArtist', trackName: 'Rare Gem' },
+        ],
+      });
+    }
+    return jsonResponse({
+      results: [
+        { wrapperType: 'collection', collectionType: 'Compilation', collectionId: 555, artistName: 'Various Artists', collectionName: 'Summer Vibes Compilation', releaseDate: '2020-06-01T08:00:00Z', trackCount: 20 },
+      ],
+    });
+  };
+  const compOnlyRes = await searchItunesAlbums('Rare Gem IndieArtist', { storefront: 'IN', fetchFn: compOnlyFetch });
+  assert.equal(compOnlyRes.ok, true);
+  if (compOnlyRes.ok) {
+    assert.equal(compOnlyRes.results[0].title, 'Summer Vibes Compilation');
+    assert.equal(compOnlyRes.results[0].primaryType, 'Compilation');
+    assert.equal(hasRelevantResult('Rare Gem IndieArtist', compOnlyRes.results), true);
+  }
+
+  // 7) Unmatched song makes NO lookup call and lets orchestrator fall back
+  const unmatchedCalls: string[] = [];
+  const unmatchedFetch: typeof fetch = async (input) => {
+    const parsed = new URL(String(input));
+    unmatchedCalls.push(`${parsed.pathname}:${parsed.searchParams.get('entity') ?? ''}`);
+    if (parsed.pathname === '/search' && parsed.searchParams.get('entity') === 'album') {
+      return jsonResponse({ results: [] });
+    }
+    if (parsed.pathname === '/search' && parsed.searchParams.get('entity') === 'song') {
+      return jsonResponse({
+        results: [
+          { wrapperType: 'track', kind: 'song', collectionId: 9004, collectionName: 'After Hours', artistName: 'The Weeknd', trackName: 'Blinding Lights' },
+        ],
+      });
+    }
+    throw new Error('Lookup must not be called for unmatched song results');
+  };
+  const unmatchedRes = await searchItunesAlbums('ZZQNoSuchSong The Weeknd', { storefront: 'IN', fetchFn: unmatchedFetch });
+  assert.equal(unmatchedRes.ok, true);
+  assert.deepEqual(unmatchedCalls, ['/search:album', '/search:song']);
+  if (unmatchedRes.ok) {
+    assert.equal(hasRelevantResult('ZZQNoSuchSong The Weeknd', unmatchedRes.results), false);
+  }
+
+  // Direct unit check on isSongCandidateRelevant rejecting artist-only tracks
+  assert.equal(
+    isSongCandidateRelevant('Open Hearts The Weeknd', {
+      trackName: 'Blinding Lights',
+      collectionName: 'After Hours',
+      artistName: 'The Weeknd',
+      primaryType: 'Album',
+    }),
+    false,
+  );
+  assert.equal(
+    isSongCandidateRelevant('Open Hearts The Weeknd', {
+      trackName: 'Open Hearts',
+      collectionName: 'Hurry Up Tomorrow',
+      artistName: 'The Weeknd',
+      primaryType: 'Album',
+    }),
+    true,
+  );
+});
+
+
 

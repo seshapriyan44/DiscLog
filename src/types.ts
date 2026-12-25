@@ -65,6 +65,8 @@ export interface MusicBrainzSearchResult {
   provider?: MetadataProviderName;
   providerId?: string;
   externalUrl?: string | null;
+  matchedBySong?: string;
+  matchedBySongArtist?: string;
 }
 
 export interface AlbumSearchResponse {
