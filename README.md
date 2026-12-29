@@ -1,3 +1,4 @@
+
 <p align="center">
   <img src="assets/disclog-logo-horizontal.svg" alt="DiscLog" width="380" />
 </p>
@@ -9,59 +10,49 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/seshapriyan44/DiscLog/releases"><img src="https://img.shields.io/badge/version-2.0.0-C9F23D?style=flat-square&labelColor=0B0B0A" alt="Version 2.0.0" /></a>
+  <img src="https://img.shields.io/badge/version-3.0.0-C9F23D?style=flat-square&labelColor=0B0B0A" alt="Version 3.0.0" />
   <img src="https://img.shields.io/badge/platform-Web%20%26%20Android-F5F5F2?style=flat-square&labelColor=0B0B0A" alt="Web and Android" />
-  <img src="https://img.shields.io/badge/TypeScript-7.x-F5F5F2?style=flat-square&labelColor=0B0B0A" alt="TypeScript" />
-  <img src="https://img.shields.io/badge/PWA-installable-C9F23D?style=flat-square&labelColor=0B0B0A" alt="Installable PWA" />
+  <img src="https://img.shields.io/badge/PWA-Installable-C9F23D?style=flat-square&labelColor=0B0B0A" alt="Installable PWA" />
 </p>
 
 <p align="center">
-  <a href="https://disclog.ai.studio/">Live App</a> &nbsp;&middot;&nbsp;
-  <a href="https://github.com/seshapriyan44/DiscLog/releases">Android APK Releases</a> &nbsp;&middot;&nbsp;
-  <a href="https://github.com/seshapriyan44/DiscLog">GitHub Repository</a>
+  <a href="https://disclog.ai.studio/">Live App</a> &nbsp;·&nbsp;
+  <a href="https://github.com/seshapriyan44/DiscLog/releases">Android APK Releases</a>
 </p>
 
 ---
 
 ## About DiscLog
 
-DiscLog is a personal gym attendance ledger powered by album logging. Every gym visit is the primary record, and the album (or albums) you listened to during that session forms the musical entry attached to the date.
+DiscLog is a personal gym attendance ledger powered by album logging. Every gym visit is the primary record, while the album or albums listened to during that session become the musical entry attached to the date.
 
-Not every workout needs music. When you train without an album, you log the visit as **None** - keeping your gym attendance and streak history complete while distinguishing music sessions from quiet days.
+Not every workout needs music. When you train without an album, you can log the visit as **None**. This keeps your attendance and streak history complete while distinguishing music sessions from quiet days.
 
-DiscLog is intentionally **not** a streaming service, a music discovery feed, or an automatic fitness tracker. Nothing is detected in the background; you record each visit and album manually so the archive stays quiet, deliberate, and yours.
-
----
+DiscLog is intentionally not a streaming service, a music discovery platform, or an automatic fitness tracker. Nothing is detected in the background. You manually record each visit and album, keeping your archive deliberate and personal.
 
 ## Screenshots
 
-The current V3 interface introduces a fixed desktop sidebar, editorial typography, vinyl-inspired sleeve cards, a compact mobile Today's Session card, track-by-track logging, and optional Adaptive Album Atmosphere.
+The V3 interface introduces a redesigned desktop experience with editorial typography, a fixed sidebar, vinyl-inspired album presentation, and an attendance-first home screen.
 
-> **Note:** Dedicated V3 screenshot captures have not yet been committed to the repository. The gallery below tracks the recommended views to capture, followed by an earlier release preview for reference.
+<p align="center">
+  <img src="public/assets/aistudio/Screenshot 2026-12-29 131804.png" alt="DiscLog V3 desktop home screen" width="900" />
+</p>
 
-| View | Status | Capture Notes |
-| --- | --- | --- |
-| **Desktop Home** | Placeholder - capture needed | Fixed sidebar, compact Today's Session card, featured vinyl showcase, attendance panel |
-| **Mobile Home** | Placeholder - capture needed | Compact mobile header, Today's Session row, above-the-fold featured album showcase |
-| **Album Diary (Collection)** | Placeholder - capture needed | Sleeve grid with search, artist filtering, sorting, and partial-progress indicators |
-| **Album Detail** | Placeholder - capture needed | Vinyl presentation, listening history dates, completed tracks, custom artwork replacement |
-| **Attendance Calendar (Journal)** | Placeholder - capture needed | Monthly and yearly views distinguishing album sessions and None days |
-| **Statistics** | Placeholder - capture needed | Gym visits, album logs, streaks, music vs. None ratio, most-played albums and artists |
-| **Track Selection / Partial Logging** | Placeholder - capture needed | Search-time tracklist selection and multi-day album resume flow |
+<p align="center">
+  <sub>DiscLog V3 desktop interface</sub>
+</p>
 
 <details>
-<summary><strong>Earlier release screenshot (pre-V3 layout)</strong></summary>
-
+<summary><strong>Earlier release preview (pre-V3 interface)</strong></summary>
 <br />
 
 <p align="center">
-  <img src="public/assets/aistudio/image_d143442b.png" alt="Earlier DiscLog Home screen preview before the V3 sidebar redesign" width="880" />
+  <img src="public/assets/aistudio/image_d143442b.png" alt="Earlier DiscLog home screen before the V3 redesign" width="880" />
 </p>
 
 <p align="center">
-  <sub>Captured from an earlier horizontal-navigation layout prior to the V3 sidebar and editorial vinyl redesign.</sub>
+  <sub>An earlier interface with horizontal navigation, before the V3 sidebar and editorial redesign.</sub>
 </p>
-
 </details>
 
 ---
@@ -69,102 +60,138 @@ The current V3 interface introduces a fixed desktop sidebar, editorial typograph
 ## Features
 
 ### Gym Attendance
-- Manual gym visit logging scoped to one session record per date.
-- Quiet-day logging marked as **None** so non-music workouts still count toward attendance.
-- Backdating, editing, and deleting past sessions.
-- Current and longest attendance streak tracking (excluding future-dated entries).
-- Attendance history across recent visits, calendar views, and statistics.
+
+- Manually log gym visits, with one session record per date.
+- Record quiet workouts as **None** so they still count toward attendance.
+- Backdate, edit, and delete previous sessions.
+- Track current and longest attendance streaks.
+- Browse attendance history through the home screen, calendar, and statistics.
 
 ### Album Diary
-- Multi-provider album and artist search with typo tolerance and song-to-album recovery.
-- Associate one or multiple albums with a single gym visit.
-- Full album logging and track-by-track partial album logging directly during search and logging.
-- Individual track selection with multi-day album resume across separate gym visits.
-- Repeated album listening sessions preserved chronologically.
-- Album detail view with listening history and custom cover artwork upload/reset (JPG, PNG, or WebP).
+
+- Search for albums and artists across supported metadata providers.
+- Typo-tolerant search and song-to-album lookup.
+- Associate one or multiple albums with a gym visit.
+- Log complete albums or select individual tracks.
+- Continue partially logged albums across multiple gym visits.
+- Preserve repeated album listening sessions chronologically.
+- View album listening history and manage custom cover artwork.
 
 ### Calendar and Journal
-- Monthly and yearly attendance calendar navigation.
-- Quick browsing of historical gym visits by date.
-- Clear visual distinction between album-associated visits and None days.
+
+- Browse attendance through monthly and yearly calendar views.
+- Navigate historical gym visits by date.
+- Distinguish album-associated visits from quiet days logged as None.
+- Keep attendance history separate from days without a recorded visit.
 
 ### Statistics
-- Total gym visits and total album logs.
-- Unique albums and unique artists counted.
+
+- Total gym visits and album logs.
+- Unique albums and artists.
 - Current and longest attendance streaks.
-- Music vs. None session ratio and repeat listening rate.
-- Completed album progress metrics.
-- Most-played albums and artists rankings.
+- Music and None session breakdown.
+- Repeat listening and album completion metrics.
+- Most-played albums and artists.
 
 ### Offline and Account
-- Full **Guest Mode** with zero mandatory sign-in (stored locally in IndexedDB).
-- Optional **Google Sign-In** (web and native Android via Capacitor) and **Email / Password** authentication via Firebase Auth.
-- Offline session and partial-progress logging with a persistent mutation queue and automatic sync on reconnect.
-- Guest-to-account migration that merges overlapping dates and track completions without duplicate sessions.
-- Installable Progressive Web App (PWA) with Workbox caching.
+
+- Guest Mode with no mandatory sign-in.
+- Local guest data stored in IndexedDB.
+- Optional Google Sign-In and Email/Password authentication through Firebase.
+- Offline session logging and partial album progress.
+- Persistent mutation queue and automatic synchronization when connectivity returns.
+- Guest-to-account migration with duplicate-aware merging.
+- Installable Progressive Web App with Workbox caching.
+- Native Android packaging through Capacitor.
 
 ---
 
 ## Design Philosophy
 
-- **Manual by design** - No auto-play detection, no background listeners, no recommendation algorithms.
-- **Music as memory** - Albums anchor workouts to specific dates and training periods.
-- **Attendance over automation** - Showing up matters even on quiet days logged as None.
-- **Personal archive** - Clean cover art, deliberate spacing, and liner-note clarity rather than social feeds.
-- **Vinyl-inspired identity** - Matte near-black surfaces (`#090909` / `#0B0B0A`), crisp off-white typography (`#F5F5F2`), and lime-green accents (`#C9F23D` / `#B7F000`) anchored by the original circular DiscLog record mark.
-- **Adaptive Album Atmosphere** - An optional toggle in Settings subtly shifts background accent atmosphere based on the artwork of your most recently logged album, while leaving the core DiscLog logo untouched.
+**Manual by design**
+
+No automatic playback detection, background listeners, or recommendation algorithms. Every entry is intentional.
+
+**Music as memory**
+
+Albums connect workouts to specific dates, sessions, and periods of time.
+
+**Attendance over automation**
+
+Showing up matters, even on quiet days logged as None.
+
+**Personal archive**
+
+A focused interface built around album artwork, listening history, and attendance rather than social feeds.
+
+**Vinyl-inspired identity**
+
+Matte near-black surfaces (`#090909` and `#0B0B0A`), off-white typography (`#F5F5F2`), and lime-green accents (`#C9F23D` and `#B7F000`).
+
+**Adaptive Album Atmosphere**
+
+An optional setting that subtly adjusts the background accent atmosphere based on the artwork of the most recently logged album. The core DiscLog logo remains unchanged.
 
 ---
 
 ## Technology Stack
 
 | Layer | Technologies |
-| --- | --- |
-| **Frontend** | React 19, TypeScript 7, Vite 8, Tailwind CSS v4 (`@tailwindcss/vite`), Lucide React |
-| **Backend** | Node.js, Express 4, Zod 4, `tsx` |
-| **Database** | PostgreSQL (`pg`), Drizzle ORM, `drizzle-kit` |
-| **Authentication** | Firebase Authentication (Google Sign-In and email/password), `firebase-admin` |
-| **Music Metadata & Artwork** | Apple iTunes Search API (default primary), MusicBrainz API (fallback), Cover Art Archive, optional Spotify Web API |
-| **Offline & PWA** | IndexedDB (`src/lib/guestDb.ts`), localStorage sync queue (`src/lib/offline.ts`), `vite-plugin-pwa` (Workbox) |
-| **Android Packaging** | Capacitor 8 (`com.s44.disclog`), `@capacitor-firebase/authentication`, App, Browser, Keyboard, Network, Splash Screen, Status Bar |
-| **Testing** | Node.js test runner via `tsx --test` |
+|---|---|
+| Frontend | React, TypeScript, Vite, Tailwind CSS v4, Lucide React |
+| Backend | Node.js, Express, Zod, `tsx` |
+| Database | PostgreSQL, `pg`, Drizzle ORM, Drizzle Kit |
+| Authentication | Firebase Authentication, `firebase-admin` |
+| Music Metadata | Apple iTunes Search API, MusicBrainz API, Cover Art Archive, optional Spotify Web API |
+| Offline Storage | IndexedDB, localStorage-based sync queue |
+| PWA | `vite-plugin-pwa`, Workbox |
+| Android | Capacitor, Firebase Authentication plugin, App, Browser, Keyboard, Network, Splash Screen, Status Bar |
+| Testing | Node.js test runner through `tsx --test` |
 
 ---
 
-## Architecture and Project Structure
+## Architecture
 
-DiscLog runs as a local-first React SPA served alongside an Express API (`server.ts`). In development, Express mounts Vite middleware on port `3000`; in production, it serves the built `dist/` bundle. On Android, Capacitor bundles the static `dist/` output (`com.s44.disclog`) and calls the hosted API via `VITE_API_BASE_URL`.
+DiscLog is a local-first React application served alongside an Express API.
+
+During development, Express mounts Vite middleware. In production, Express serves the built frontend from `dist/`. The Android application uses Capacitor to package the static frontend and communicates with the hosted API through the configured API base URL.
+
+### Project Structure
 
 ```text
 DiscLog/
-├── assets/                     # Standalone horizontal GitHub README logo (SVG & PNG)
-├── android/                    # Capacitor Android project (com.s44.disclog, v2.0.0)
-├── public/                     # App icons, favicon.ico, icon.svg, PWA manifest assets
-├── scripts/                    # Original icon and Android asset generators
+├── assets/
+│   └── disclog-logo-horizontal.svg
+├── android/
+│   └── Capacitor Android project
+├── public/
+│   └── App icons, favicon and PWA assets
+├── scripts/
+│   └── Asset generation scripts
 ├── src/
-│   ├── components/             # Views (Home, Diary, Detail, Calendar, Stats, Log), shell, modals, vinyl UI
-│   ├── db/                     # Drizzle PostgreSQL schema, connection, and query helpers
-│   ├── hooks/                  # Adaptive atmosphere, online status, PWA install, count-up hooks
-│   ├── lib/                    # API client, IndexedDB guest store, offline queue, migration, stats, tests
-│   ├── middleware/             # Firebase ID token verification middleware
-│   └── server/                 # CORS rules, MusicBrainz client, tracklists, multi-provider search orchestrator
-├── .env.example                # Environment variable template
-├── capacitor.config.ts         # Capacitor runtime and plugin configuration
-├── package.json                # Dependencies and project scripts (version 2.0.0)
-├── server.ts                   # Express API server and Vite/static host entry point
-└── vite.config.ts              # Vite, Tailwind CSS v4, and Workbox PWA configuration
+│   ├── components/
+│   ├── db/
+│   ├── hooks/
+│   ├── lib/
+│   ├── middleware/
+│   └── server/
+├── .env.example
+├── capacitor.config.ts
+├── package.json
+├── server.ts
+└── vite.config.ts
 ```
 
-### PostgreSQL Schema Overview
+### Database Schema
 
-The Drizzle schema (`src/db/schema.ts`) defines six tables:
+The Drizzle schema defines the application's PostgreSQL data model:
 
 - `profiles` - Authenticated user profiles mapped to Firebase UIDs.
-- `albums` - Cached album metadata and optional custom artwork.
-- `gym_sessions` - One gym visit record per profile per date (`music` or `none`).
-- `listening_logs` - Albums associated with each gym session (full or partial).
-- `track_completions` - Individual completed tracks tied to album listening logs.
-- `album_search_cache` - Cached multi-provider search responses.
+- `albums` - Cached album metadata and custom artwork.
+- `gym_sessions` - Gym visit records associated with dates.
+- `listening_logs` - Albums associated with gym sessions.
+- `track_completions` - Individual completed tracks.
+- `album_search_cache` - Cached music search responses.
 
 ---
 
@@ -172,10 +199,12 @@ The Drizzle schema (`src/db/schema.ts`) defines six tables:
 
 ### Prerequisites
 
-- Node.js (compatible with Vite 8 and `tsx`)
-- npm
-- PostgreSQL instance (required for cloud-backed account sync; Guest Mode works locally without it)
-- Firebase project configuration (required if enabling authentication)
+- Node.js compatible with the project's Vite and `tsx` versions.
+- npm.
+- PostgreSQL for cloud-backed account synchronization.
+- Firebase project configuration if authentication is required.
+
+Guest Mode can be used locally without configuring PostgreSQL or Firebase.
 
 ### Installation
 
@@ -187,41 +216,25 @@ npm install
 
 ### Environment Configuration
 
-Copy the template file and fill in your environment values:
+Create a local environment file using the provided template:
 
 ```bash
 cp .env.example .env
 ```
 
-Actual environment variables defined in `.env.example`:
+Refer to `.env.example` for the exact configuration and defaults.
 
-| Variable | Required | Description |
-| --- | --- | --- |
-| `APP_URL` | Hosting | Public URL where the app is hosted |
-| `SQL_HOST` | Cloud sync | PostgreSQL host |
-| `SQL_USER` | Cloud sync | PostgreSQL user |
-| `SQL_PASSWORD` | Cloud sync | PostgreSQL password |
-| `SQL_DB_NAME` | Cloud sync | PostgreSQL database name |
-| `SQL_ADMIN_USER` | Optional | PostgreSQL admin user (runtime provisioning) |
-| `SQL_ADMIN_PASSWORD` | Optional | PostgreSQL admin password (runtime provisioning) |
-| `ITUNES_STOREFRONT` | Optional | Apple iTunes storefront ISO country code (defaults to `IN`) |
-| `SEARCH_PROVIDER_ORDER` | Optional | Comma-separated provider priority (defaults to `itunes,musicbrainz`) |
-| `MUSICBRAINZ_USER_AGENT` | Optional | Custom User-Agent string sent to MusicBrainz |
-| `SPOTIFY_CLIENT_ID` | Optional | Server-only Spotify Web API Client ID (never prefix with `VITE_`) |
-| `SPOTIFY_CLIENT_SECRET` | Optional | Server-only Spotify Web API Client Secret (never prefix with `VITE_`) |
-| `GEMINI_API_KEY` | Optional | Runtime template variable if configured in hosting environment |
-
-Never commit `.env` files, private credentials, or API secrets.
+Never commit `.env` files, private credentials, signing keys, or API secrets.
 
 ### Run Locally
+
+Start the development server:
 
 ```bash
 npm run dev
 ```
 
-This starts `server.ts` via `tsx` with Express API routes and Vite frontend middleware.
-
-To build and serve the production bundle locally:
+Build and serve the production application locally:
 
 ```bash
 npm run build
@@ -232,21 +245,23 @@ npm run start
 
 ## Android Development
 
-DiscLog is a web application packaged for Android with **Capacitor 8** (not a separate native rewrite).
+DiscLog is a web application packaged for Android using Capacitor. It is not a separate native rewrite.
 
-- **Application ID:** `com.s44.disclog`
-- **Current Android version:** `versionName "2.0.0"` (`versionCode 2`)
-- **SDK targets:** `minSdkVersion 24`, `compileSdkVersion 36`, `targetSdkVersion 36`
+| Property | Value |
+|---|---|
+| Application ID | `com.s44.disclog` |
+| Release version | `3.0.0` |
+| Android version code | `3` |
 
-### Build and Sync Commands
+### Build and Synchronize
 
-Build the web bundle configured for the hosted API:
+Build the web application for Android:
 
 ```bash
 npm run build:android
 ```
 
-Synchronize web assets and Capacitor plugins into the Android project:
+Synchronize the web assets and Capacitor plugins:
 
 ```bash
 npm run cap:sync
@@ -258,70 +273,73 @@ Open the Android project in Android Studio:
 npx cap open android
 ```
 
-From Android Studio, select an emulator or connected device and run the app, or build an APK via Gradle inside `android/`. Pre-built APKs are published through [GitHub Releases](https://github.com/seshapriyan44/DiscLog/releases).
+You can then run the application on an emulator or connected Android device, or build an APK through Gradle.
+
+Pre-built Android APKs are published through the GitHub Releases page.
 
 ---
 
 ## Testing and Validation
 
-All commands below match the actual scripts in `package.json`:
-
 | Command | Purpose |
-| --- | --- |
-| `npm test` | Run unit tests (`tsx --test src/lib/__tests__/albumlog.test.ts`) |
-| `npm run lint` | Run TypeScript type checking (`tsc --noEmit`) |
-| `npm run build` | Build the production web bundle and PWA service worker |
-| `npm run build:android` | Build the production bundle with `VITE_API_BASE_URL` for Android |
-| `npm run cap:sync` | Sync `dist/` assets and Capacitor plugins into `android/` |
-| `npm run preview` | Preview the built web bundle locally |
-| `npm run clean` | Remove build outputs (`dist` and `server.js`) |
+|---|---|
+| `npm test` | Run unit tests |
+| `npm run lint` | Run TypeScript type checking |
+| `npm run build` | Build the production web application and PWA |
+| `npm run build:android` | Build the Android-configured web bundle |
+| `npm run cap:sync` | Synchronize Capacitor assets and plugins |
+| `npm run preview` | Preview the production web build |
+| `npm run clean` | Remove generated build outputs |
 
 ---
 
 ## Privacy and Data Philosophy
 
-- Gym attendance is logged **strictly manually**.
-- There is **no automatic gym detection**, **no GPS tracking**, and **no background fitness monitoring**.
-- There is **no music playback monitoring or streaming**.
-- Guest Mode keeps all visits and album records locally inside your browser's IndexedDB.
-- When signed in, records synchronize to the configured PostgreSQL backend through authenticated Express API routes verified with Firebase ID tokens.
-- Album search queries, tracklists, and artwork are fetched from configured metadata providers (Apple iTunes Search API, MusicBrainz, Cover Art Archive, and optionally Spotify Web API). DiscLog is an independent project and is not affiliated with any of these services.
+DiscLog is designed as a personal, manually maintained archive.
+
+- Gym attendance is recorded manually.
+- No GPS tracking or automatic gym detection.
+- No background fitness monitoring.
+- No automatic music playback monitoring or streaming.
+- Guest Mode stores records locally in browser IndexedDB.
+- Authenticated records synchronize through the configured PostgreSQL backend.
+- Express API routes use Firebase ID token verification for authenticated requests.
+- Album metadata, tracklists, and artwork are retrieved from supported external providers.
+
+DiscLog is an independent project and is not affiliated with Apple, Spotify, MusicBrainz, or other metadata providers.
 
 ---
 
 ## Roadmap
 
-Planned ideas under consideration (not yet implemented):
+Ideas under consideration for future releases:
 
-- Yearly DiscLog Wrapped summary view.
-- Personal attendance goals and milestone tracking.
-- Exportable personal listening and attendance archive (JSON / CSV).
-- Expanded long-term historical insights.
-- Ongoing accessibility, performance, and catalogue reliability improvements.
+- Yearly DiscLog Wrapped summary.
+- Personal attendance goals and milestones.
+- Exportable attendance and listening archive in JSON and CSV formats.
+- Expanded historical insights.
+- Continued accessibility, performance, and catalogue reliability improvements.
 
 ---
 
 ## Contributing and License
 
-### Contributing
+Issues, bug reports, and pull requests are welcome.
 
-Issues, bug reports, and pull requests are welcome at [github.com/seshapriyan44/DiscLog](https://github.com/seshapriyan44/DiscLog). Before submitting changes, please ensure `npm run lint`, `npm test`, and `npm run build` pass.
+Before submitting changes, please run the available validation commands:
 
-### License
+```bash
+npm run lint
+npm test
+npm run build
+```
 
-No standalone `LICENSE` file is currently present in the repository root. Note that `package.json` contains `"license": "ISC"`, which should be confirmed with the repository author before assuming redistribution terms.
-
----
-
-## Project Links
-
-- **GitHub Repository:** [https://github.com/seshapriyan44/DiscLog](https://github.com/seshapriyan44/DiscLog)
-- **Live Web App:** [https://disclog.ai.studio/](https://disclog.ai.studio/)
-- **Android APK Releases:** [https://github.com/seshapriyan44/DiscLog/releases](https://github.com/seshapriyan44/DiscLog/releases)
+Check the repository's actual license file and package metadata before assuming redistribution terms.
 
 ---
 
 <p align="center">
-  <strong>DiscLog</strong> &middot; Made by Seshapriyan<br />
+  <strong>DiscLog</strong> · Made by Seshapriyan
+  <br />
   <sub>Every session has a soundtrack.</sub>
 </p>
