@@ -539,7 +539,7 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
           releaseId={releaseId}
         />
 
-        <div className="relative z-10 grid grid-cols-1 gap-8 p-6 sm:p-8 lg:grid-cols-12 lg:items-center lg:gap-12 lg:p-10">
+        <div className="relative z-10 grid grid-cols-1 gap-6 p-5 sm:p-6 lg:grid-cols-12 lg:items-center lg:gap-8 lg:p-7 xl:gap-10 xl:p-8 2xl:gap-12 2xl:p-10">
           {/* Oversized Vinyl Sleeve + Spinning Disc */}
           <div className="mx-auto w-full max-w-[360px] lg:col-span-5 lg:mx-0 lg:max-w-none">
             <div className="pr-[33%]">
@@ -584,7 +584,7 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
                 />
               </div>
 
-              <h1 className="mt-3 type-display text-[clamp(2.25rem,5vw,4rem)] font-medium leading-[0.98] text-[#F5F5F2]">
+              <h1 className="mt-3 type-display text-[clamp(2rem,4.2vw,4rem)] font-medium leading-[0.98] text-[#F5F5F2]">
                 {album.title}
               </h1>
               <p className="mt-2.5 type-editorial-italic text-xl text-[#D4D4D8] sm:text-2xl">
@@ -704,7 +704,7 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
       </section>
 
       {/* Two-Column Liner Notes Booklet Split */}
-      <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-start">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start lg:gap-7 xl:gap-10">
         {/* Left 7 cols: Printed Booklet Interactive Tracklist */}
         <section
           ref={tracklistSectionRef}
@@ -1021,7 +1021,7 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
         </section>
 
         {/* Right 5 cols: Sticky Archive Ledger + Session History */}
-        <aside className="space-y-8 lg:sticky lg:top-8 lg:col-span-5">
+        <aside className="space-y-6 lg:sticky lg:top-6 lg:col-span-5 xl:space-y-8 2xl:top-8">
           {/* Listening History */}
           <section className="rounded-[2px] border border-[#F5F5F2]/[0.12] bg-[#131313] p-5 sm:p-6">
             <EditorialSectionHeader

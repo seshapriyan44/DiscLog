@@ -645,9 +645,9 @@ export const LogSessionView: React.FC<LogSessionViewProps> = ({
       </header>
 
       {/* Two-Column Listening Studio Split */}
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start lg:gap-10">
+      <div className="grid grid-cols-1 gap-7 lg:grid-cols-12 lg:items-start lg:gap-6 xl:gap-8 2xl:gap-10">
         {/* Left Sticky Studio Console: Date, Mode, Queue, Save */}
-        <aside className="space-y-6 rounded-[2px] border border-[#F5F5F2]/[0.12] bg-[#131313] p-5 lg:sticky lg:top-8 lg:col-span-4">
+        <aside className="space-y-5 rounded-[2px] border border-[#F5F5F2]/[0.12] bg-[#131313] p-4 lg:sticky lg:top-6 lg:col-span-5 xl:col-span-4 xl:space-y-6 xl:p-5 2xl:top-8">
           {/* Date */}
           <div className="space-y-3 border-b border-[#F5F5F2]/[0.09] pb-5">
             <div className="flex items-center gap-3.5">
@@ -676,7 +676,7 @@ export const LogSessionView: React.FC<LogSessionViewProps> = ({
               <button
                 type="button"
                 onClick={() => setDateStr((d) => addDaysToDateStr(d, -1))}
-                className="inline-flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-[2px] border border-[#F5F5F2]/[0.14] text-[#A1A1AA] transition-colors hover:border-[#F5F5F2]/35 hover:text-[#F5F5F2]"
+                className="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[2px] border border-[#F5F5F2]/[0.14] text-[#A1A1AA] transition-colors hover:border-[#F5F5F2]/35 hover:text-[#F5F5F2] xl:h-[42px] xl:w-[42px]"
                 aria-label="Previous day"
               >
                 <ChevronLeft className="h-4 w-4" />
@@ -689,13 +689,13 @@ export const LogSessionView: React.FC<LogSessionViewProps> = ({
                 onChange={(e) => {
                   if (e.target.value) setDateStr(e.target.value);
                 }}
-                className="min-h-[42px] min-w-0 flex-1 rounded-[2px] border border-[#F5F5F2]/[0.14] bg-[#090909] px-2.5 font-mono text-xs font-bold text-[#F5F5F2] tabular-nums focus:border-[#B7F000] focus:outline-none"
+                className="min-h-[38px] min-w-0 flex-1 rounded-[2px] border border-[#F5F5F2]/[0.14] bg-[#090909] px-2 font-mono text-xs font-bold text-[#F5F5F2] tabular-nums focus:border-[#B7F000] focus:outline-none xl:min-h-[42px] xl:px-2.5"
               />
 
               <button
                 type="button"
                 onClick={() => setDateStr((d) => addDaysToDateStr(d, 1))}
-                className="inline-flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-[2px] border border-[#F5F5F2]/[0.14] text-[#A1A1AA] transition-colors hover:border-[#F5F5F2]/35 hover:text-[#F5F5F2]"
+                className="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[2px] border border-[#F5F5F2]/[0.14] text-[#A1A1AA] transition-colors hover:border-[#F5F5F2]/35 hover:text-[#F5F5F2] xl:h-[42px] xl:w-[42px]"
                 aria-label="Next day"
               >
                 <ChevronRight className="h-4 w-4" />
@@ -942,7 +942,7 @@ export const LogSessionView: React.FC<LogSessionViewProps> = ({
         </aside>
 
         {/* Right Workspace: Search + Inline Track Selection + Quick Resume Crate */}
-        <div className="space-y-9 lg:col-span-8">
+        <div className="min-w-0 space-y-8 lg:col-span-7 xl:col-span-8 xl:space-y-9">
           {mode === 'none' ? (
             <div className="flex flex-col items-start justify-center rounded-[2px] border border-dashed border-[#F5F5F2]/[0.16] bg-[#131313]/70 px-7 py-14 sm:px-10">
               <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#A1A1AA]">

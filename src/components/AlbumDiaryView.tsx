@@ -88,9 +88,9 @@ export const AlbumDiaryView: React.FC<AlbumDiaryViewProps> = ({
     inProgressCount > 0 && !search.trim() && artistFilter === 'all' && statusFilter === 'all';
 
   return (
-    <div className="space-y-9 lg:space-y-11">
+    <div className="space-y-7 lg:space-y-9 2xl:space-y-11">
       {/* Editorial Crate Masthead */}
-      <header className="flex flex-col gap-6 border-b border-[#F5F5F2]/[0.12] pb-7 lg:flex-row lg:items-end lg:justify-between">
+      <header className="flex flex-col gap-5 border-b border-[#F5F5F2]/[0.12] pb-5 sm:pb-6 lg:flex-row lg:items-end lg:justify-between 2xl:pb-7">
         <div>
           <p className="font-mono text-[11px] text-[#A1A1AA] tabular-nums">
             <CatalogMeta
@@ -105,7 +105,7 @@ export const AlbumDiaryView: React.FC<AlbumDiaryViewProps> = ({
               ]}
             />
           </p>
-          <h1 className="mt-2 type-display text-[clamp(2.35rem,5vw,3.9rem)] font-medium leading-[0.98] text-[#F5F5F2]">
+          <h1 className="mt-2 type-display text-[clamp(2rem,4.2vw,3.9rem)] font-medium leading-[0.98] text-[#F5F5F2]">
             Record <span className="type-editorial-italic text-[#B7F000]">Collection</span>
           </h1>
         </div>
@@ -380,7 +380,7 @@ export const AlbumDiaryView: React.FC<AlbumDiaryViewProps> = ({
         </div>
       ) : viewMode === 'grid' ? (
         /* Spacious Artwork-Dominant Record Crate Grid */
-        <div className="grid grid-cols-2 gap-x-5 gap-y-10 sm:grid-cols-3 lg:grid-cols-4 lg:gap-x-7 lg:gap-y-12">
+        <div className="grid grid-cols-2 gap-x-5 gap-y-8 sm:grid-cols-3 lg:gap-x-6 lg:gap-y-10 xl:grid-cols-4 xl:gap-x-7 xl:gap-y-12">
           {filtered.map((item, idx) => {
             const year = getReleaseYear(item.album.releaseDate);
             const isRevealed = revealedId === item.album.musicbrainzReleaseGroupId;

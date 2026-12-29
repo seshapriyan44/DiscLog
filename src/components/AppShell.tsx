@@ -75,8 +75,8 @@ export const AppShell: React.FC<AppShellProps> = ({
   return (
     <div className="flex min-h-dvh bg-[#090909] text-[#F5F5F2]">
       {/* Desktop Listening-Room Archive Rail (Fixed Left Sidebar) */}
-      <aside className="sticky top-0 z-30 hidden h-dvh w-[238px] shrink-0 flex-col justify-between border-r border-[#F5F5F2]/[0.10] bg-[#0C0C0C] px-5 py-7 lg:flex">
-        <div className="space-y-8">
+      <aside className="laptop-sidebar sticky top-0 z-30 hidden h-dvh w-[204px] shrink-0 flex-col justify-between border-r border-[#F5F5F2]/[0.10] bg-[#0C0C0C] px-4 py-6 lg:flex xl:w-[228px] xl:px-5 xl:py-7 2xl:w-[238px]">
+        <div className="laptop-sidebar-stack space-y-6 xl:space-y-8">
           {/* Brand Wordmark */}
           <button
             type="button"
@@ -132,7 +132,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   type="button"
                   onClick={() => onNavigate(item.id)}
                   aria-current={active ? 'page' : undefined}
-                  className={`group relative flex min-h-[44px] w-full items-center justify-between gap-3 rounded-[2px] px-2.5 text-left transition-colors ${
+                  className={`laptop-sidebar-nav-btn group relative flex min-h-[42px] w-full items-center justify-between gap-2.5 rounded-[2px] px-2.5 text-left transition-colors xl:min-h-[44px] xl:gap-3 ${
                     active
                       ? 'bg-[#141414] text-[#F5F5F2]'
                       : 'text-[#A1A1AA] hover:bg-[#141414]/60 hover:text-[#F5F5F2]'
@@ -169,7 +169,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         </div>
 
         {/* Bottom Utility Zone */}
-        <div className="space-y-3 border-t border-[#F5F5F2]/[0.09] pt-5">
+        <div className="laptop-sidebar-footer space-y-2.5 border-t border-[#F5F5F2]/[0.09] pt-4 xl:space-y-3 xl:pt-5">
           {!isGuest && (!isOnline || pendingCount > 0) && (
             <button
               type="button"
@@ -231,9 +231,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             />
           </button>
 
-          <p className="px-1 font-mono text-[10px] text-[#52525B]">
-            DiscLog · Gym album ledger
-          </p>
+          <p className="px-1 font-mono text-[10px] text-[#71717A]">Made by Seshapriyan</p>
         </div>
       </aside>
 
@@ -313,7 +311,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         <main className="flex-1">
           <div
             key={activeView}
-            className="archive-enter mx-auto w-full max-w-[1440px] px-4 pb-10 pt-5 sm:px-6 md:px-8 lg:px-10 lg:pb-16 lg:pt-8 xl:px-12"
+            className="laptop-canvas archive-enter mx-auto w-full max-w-[1440px] px-4 pb-10 pt-5 sm:px-6 md:px-8 lg:px-6 lg:pb-14 lg:pt-5 xl:px-8 xl:pt-6 2xl:px-12 2xl:pb-16 2xl:pt-8"
           >
             {children}
           </div>

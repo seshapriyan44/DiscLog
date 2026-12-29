@@ -265,7 +265,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     >
       <div
         ref={panelRef}
-        className="settings-panel-in flex max-h-full w-full max-w-md flex-col overflow-hidden rounded-[2px] border border-[#F5F5F2]/[0.16] bg-[#141414] shadow-[0_24px_80px_rgba(0,0,0,0.78)] sm:max-h-[min(88dvh,760px)]"
+        className="laptop-modal-panel settings-panel-in flex max-h-full w-full max-w-md flex-col overflow-hidden rounded-[2px] border border-[#F5F5F2]/[0.16] bg-[#141414] shadow-[0_24px_80px_rgba(0,0,0,0.78)] sm:max-h-[min(88dvh,760px)]"
       >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[#F5F5F2]/[0.10] bg-[#141414] px-5 pb-4 pt-5 sm:px-6">
           <div className="min-w-0">

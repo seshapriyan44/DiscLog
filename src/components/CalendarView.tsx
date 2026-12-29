@@ -255,9 +255,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   };
 
   return (
-    <div className="space-y-9">
+    <div className="space-y-7 xl:space-y-9">
       {/* Masthead with Calendar / Journal View Switch */}
-      <header className="flex flex-col gap-5 border-b border-[#F5F5F2]/[0.12] pb-6 sm:flex-row sm:items-end sm:justify-between">
+      <header className="flex flex-col gap-4 border-b border-[#F5F5F2]/[0.12] pb-5 sm:flex-row sm:items-end sm:justify-between xl:pb-6">
         <div>
           <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#A1A1AA] tabular-nums">
             <CatalogMeta
@@ -276,7 +276,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               }
             />
           </p>
-          <h1 className="mt-2 type-display text-[clamp(2.25rem,5.2vw,4rem)] font-medium leading-[0.98] text-[#F5F5F2]">
+          <h1 className="mt-2 type-display text-[clamp(2rem,4.2vw,4rem)] font-medium leading-[0.98] text-[#F5F5F2]">
             Listening <span className="type-editorial-italic text-[#B7F000]">Journal</span>
           </h1>
         </div>
@@ -337,9 +337,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       </header>
 
       {viewMode === 'calendar' ? (
-        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:gap-0">
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:gap-0">
           {/* Editorial Artwork-Rich Wall Planner Matrix */}
-          <section className="lg:col-span-7 lg:pr-9">
+          <section className="min-w-0 lg:col-span-7 lg:pr-6 xl:pr-9">
             <div className="mb-4 flex items-center justify-between">
               <div className="flex items-baseline gap-3">
                 <h2 className="type-display text-2xl font-medium text-[#F5F5F2] sm:text-3xl">
@@ -503,7 +503,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           </section>
 
           {/* Selected Date Journal Entry Folio */}
-          <section className="lg:col-span-5 lg:border-l lg:border-[#F5F5F2]/[0.10] lg:pl-9">
+          <section className="min-w-0 lg:col-span-5 lg:border-l lg:border-[#F5F5F2]/[0.10] lg:pl-6 xl:pl-9">
             <div key={selectedDate} className="day-select-in">
               <div className="flex items-center gap-4">
                 <SessionDateStamp
@@ -881,7 +881,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </div>
           ) : (
             /* Grouped By Album - Multiple Listening Sessions under the SAME Album! */
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
+            <div className="grid grid-cols-1 gap-5 xl:grid-cols-2 xl:items-start xl:gap-6">
               {journalByAlbum.map((item) => {
                 const isPartialAlbum = item.status === 'in_progress';
                 const ringPct = isPartialAlbum
@@ -902,7 +902,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         onClick={() => onOpenAlbum(item.album)}
                         className="group flex min-w-0 flex-1 items-center gap-4 text-left"
                       >
-                        <div className="w-20 shrink-0">
+                        <div className="w-16 shrink-0 xl:w-20">
                           <AlbumArtwork
                             title={item.album.title}
                             artistName={item.album.artistName}

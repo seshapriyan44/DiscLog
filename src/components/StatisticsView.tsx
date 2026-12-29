@@ -78,13 +78,13 @@ export const StatisticsView: React.FC<StatisticsViewProps> = ({ stats, onOpenAlb
     monthlyChronological.find((m) => m.monthKey === hoveredAlbumMonthKey) ?? null;
 
   return (
-    <div className="space-y-12 lg:space-y-16">
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[#F5F5F2]/[0.12] pb-6">
+    <div className="space-y-9 lg:space-y-12 2xl:space-y-16">
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[#F5F5F2]/[0.12] pb-5 2xl:pb-6">
         <div>
           <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#B7F000]">
             Archive ledger · Edition stats
           </p>
-          <h1 className="mt-1.5 type-display text-[clamp(2.25rem,5.2vw,4rem)] font-medium leading-[0.98] text-[#F5F5F2]">
+          <h1 className="mt-1.5 type-display text-[clamp(2rem,4.2vw,4rem)] font-medium leading-[0.98] text-[#F5F5F2]">
             Listening <span className="type-editorial-italic text-[#B7F000]">Statistics</span>
           </h1>
         </div>
@@ -114,14 +114,14 @@ export const StatisticsView: React.FC<StatisticsViewProps> = ({ stats, onOpenAlb
               />
             )}
 
-            <div className="relative grid grid-cols-1 gap-9 lg:grid-cols-12 lg:items-center">
+            <div className="relative grid grid-cols-1 gap-8 md:grid-cols-2 xl:grid-cols-12 xl:items-center xl:gap-6 2xl:gap-9">
               {/* Left: Monumental Typographic Figures */}
-              <div className="space-y-7 lg:col-span-5">
+              <div className="min-w-0 space-y-6 xl:col-span-5 xl:space-y-7">
                 <div>
                   <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#B7F000]">
                     Total gym visits
                   </p>
-                  <p className="mt-1 type-display text-[clamp(4rem,8vw,6.25rem)] font-medium leading-[0.88] text-[#F5F5F2] tabular-nums">
+                  <p className="mt-1 type-display text-[clamp(3.25rem,6.5vw,6.25rem)] font-medium leading-[0.88] text-[#F5F5F2] tabular-nums">
                     {displayedVisits}
                   </p>
                 </div>
@@ -169,12 +169,13 @@ export const StatisticsView: React.FC<StatisticsViewProps> = ({ stats, onOpenAlb
               </div>
 
               {/* Center: Concentric LP Groove Dial */}
-              <div className="flex flex-col items-center gap-4 lg:col-span-3 lg:border-x lg:border-[#F5F5F2]/[0.10] lg:px-5">
+              <div className="flex min-w-0 flex-col items-center gap-4 xl:col-span-3 xl:border-x xl:border-[#F5F5F2]/[0.10] xl:px-4 2xl:px-5">
                 <VinylPlatterStats
                   musicPct={musicPct}
                   repeatPct={stats.repeatStats.repeatRatePercent}
                   completionRatioPct={completionRatioPct}
                   size={186}
+                  className="max-w-[164px] 2xl:max-w-none"
                   centerLabel={`${musicPct}%`}
                   centerSublabel="Music ratio"
                   ariaLabel={`${musicPct}% visits with music, ${stats.repeatStats.repeatRatePercent}% repeat rate, ${completionRatioPct}% album completion ratio`}
@@ -202,17 +203,17 @@ export const StatisticsView: React.FC<StatisticsViewProps> = ({ stats, onOpenAlb
               </div>
 
               {/* Right: #1 Most Played Featured Vinyl */}
-              <div className="lg:col-span-4 lg:pl-2">
+              <div className="min-w-0 md:col-span-2 xl:col-span-4 xl:pl-2">
                 {topRecord ? (
                   <button
                     type="button"
                     onClick={() => onOpenAlbum(topRecord.album)}
-                    className="vinyl-card group flex w-full flex-col items-start gap-4 text-left sm:flex-row sm:items-center lg:flex-col lg:items-start"
+                    className="vinyl-card group flex w-full flex-col items-start gap-4 text-left sm:flex-row sm:items-center xl:flex-col xl:items-start"
                   >
                     <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#B7F000] tabular-nums">
                       #01 Heavy rotation · ×{topRecord.logCount}
                     </p>
-                    <div className="w-44 shrink-0 pr-[28%] sm:w-48 lg:w-52">
+                    <div className="w-44 shrink-0 pr-[28%] sm:w-48 xl:w-48 2xl:w-52">
                       <VinylAlbum
                         key={topRecord.album.musicbrainzReleaseGroupId}
                         title={topRecord.album.title}
@@ -243,7 +244,7 @@ export const StatisticsView: React.FC<StatisticsViewProps> = ({ stats, onOpenAlb
           </section>
 
           {/* Editorial Habit Figures (whitespace + single bottom hairline, zero boxed columns) */}
-          <section className="grid grid-cols-2 gap-x-8 gap-y-7 border-b border-[#F5F5F2]/[0.12] pb-9 sm:grid-cols-3 lg:grid-cols-6">
+          <section className="grid grid-cols-2 gap-x-6 gap-y-6 border-b border-[#F5F5F2]/[0.12] pb-8 sm:grid-cols-3 xl:grid-cols-6 xl:gap-x-8 xl:gap-y-7 2xl:pb-9">
             {[
               { label: 'Unique albums', value: displayedUniqueAlbums, note: 'Completed records' },
               { label: 'Unique artists', value: displayedUniqueArtists, note: 'Distinct creators' },
@@ -460,13 +461,13 @@ export const StatisticsView: React.FC<StatisticsViewProps> = ({ stats, onOpenAlb
                 title="Most played sleeves"
               />
 
-              <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 xl:gap-6">
                 {podiumAlbums.map((item, idx) => (
                   <button
                     key={item.album.musicbrainzReleaseGroupId}
                     type="button"
                     onClick={() => onOpenAlbum(item.album)}
-                    className="vinyl-card atmo-surface group flex flex-col rounded-[2px] border border-[#F5F5F2]/[0.11] p-5 text-left transition-colors hover:border-[#B7F000]/55"
+                    className="vinyl-card atmo-surface group flex flex-col rounded-[2px] border border-[#F5F5F2]/[0.11] p-4 text-left transition-colors hover:border-[#B7F000]/55 xl:p-5"
                   >
                     <div className="mb-4 flex items-baseline justify-between">
                       <span
@@ -514,8 +515,8 @@ export const StatisticsView: React.FC<StatisticsViewProps> = ({ stats, onOpenAlb
           )}
 
           {/* Runner-up Records + Top Artists with Lead Sleeves */}
-          <div className="grid grid-cols-1 gap-12 lg:grid-cols-2 lg:gap-0">
-            <section className="lg:pr-10">
+          <div className="grid grid-cols-1 gap-10 lg:grid-cols-2 lg:gap-0">
+            <section className="min-w-0 lg:pr-7 xl:pr-10">
               <EditorialSectionHeader
                 title={runnerUpAlbums.length > 0 ? 'Also on rotation' : 'Complete rankings'}
                 className="mb-4"
@@ -575,7 +576,7 @@ export const StatisticsView: React.FC<StatisticsViewProps> = ({ stats, onOpenAlb
               )}
             </section>
 
-            <section className="lg:border-l lg:border-[#F5F5F2]/[0.10] lg:pl-10">
+            <section className="min-w-0 lg:border-l lg:border-[#F5F5F2]/[0.10] lg:pl-7 xl:pl-10">
               <EditorialSectionHeader title="Most logged artists" className="mb-4" />
               {stats.topArtists.length === 0 ? (
                 <p className="py-4 text-sm text-[#A1A1AA]">No artists logged yet.</p>

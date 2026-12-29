@@ -191,6 +191,7 @@ interface VinylPlatterStatsProps {
   centerLabel: React.ReactNode;
   centerSublabel?: string;
   ariaLabel?: string;
+  className?: string;
 }
 
 /**
@@ -205,6 +206,7 @@ export const VinylPlatterStats: React.FC<VinylPlatterStatsProps> = ({
   centerLabel,
   centerSublabel = 'Music',
   ariaLabel,
+  className = '',
 }) => {
   const c = size / 2;
   const rings = [
@@ -215,7 +217,7 @@ export const VinylPlatterStats: React.FC<VinylPlatterStatsProps> = ({
 
   return (
     <div
-      className="relative inline-flex shrink-0 items-center justify-center"
+      className={`relative inline-flex aspect-square max-w-full shrink-0 items-center justify-center ${className}`}
       style={{ width: size, height: size }}
       role={ariaLabel ? 'img' : undefined}
       aria-label={ariaLabel}

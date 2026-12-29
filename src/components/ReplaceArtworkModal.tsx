@@ -138,7 +138,7 @@ export const ReplaceArtworkModal: React.FC<ReplaceArtworkModalProps> = ({
         if (e.target === e.currentTarget && !isBusy) onClose();
       }}
     >
-      <div className="settings-panel-in flex max-h-full w-full max-w-md flex-col overflow-hidden rounded-[2px] border border-[#F5F5F2]/[0.16] bg-[#141414] shadow-[0_24px_64px_rgba(0,0,0,0.78)] sm:max-h-[min(88dvh,720px)]">
+      <div className="laptop-modal-panel settings-panel-in flex max-h-full w-full max-w-md flex-col overflow-hidden rounded-[2px] border border-[#F5F5F2]/[0.16] bg-[#141414] shadow-[0_24px_64px_rgba(0,0,0,0.78)] sm:max-h-[min(88dvh,720px)]">
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#F5F5F2]/[0.10] px-5 py-4">
           <div className="min-w-0">
             <h2

@@ -157,9 +157,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
     totalRecords > 0 ? Math.round((stats.uniqueAlbums / totalRecords) * 100) : 0;
 
   return (
-    <div className="space-y-4 sm:space-y-10 lg:space-y-12">
+    <div className="home-flow space-y-4 sm:space-y-8 xl:space-y-10 2xl:space-y-12">
       {/* Gym-First Masthead with Original DiscLog Identity & Tagline */}
-      <header className="space-y-3 border-b border-[#F5F5F2]/[0.12] pb-4 sm:space-y-5 sm:pb-6">
+      <header className="home-masthead space-y-3 border-b border-[#F5F5F2]/[0.12] pb-4 sm:space-y-4 sm:pb-5 2xl:space-y-5 2xl:pb-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="min-w-0 max-w-3xl">
             <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#A1A1AA] tabular-nums sm:text-[11px] sm:tracking-[0.12em]">
@@ -191,16 +191,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 ]}
               />
             </p>
-            <h1 className="mt-1.5 type-display text-[clamp(1.75rem,4vw,3.25rem)] font-medium leading-[1.03] text-[#F5F5F2] sm:mt-2.5">
+            <h1 className="home-headline mt-1.5 type-display text-[clamp(1.75rem,3.6vw,3.25rem)] font-medium leading-[1.03] text-[#F5F5F2] sm:mt-2.5">
               Every session has a{' '}
               <span className="type-editorial-italic text-[#B7F000]">soundtrack.</span>
             </h1>
-            <p className="mt-1.5 max-w-2xl text-[12.5px] leading-snug text-[#A1A1AA] sm:mt-3 sm:text-[14px] sm:leading-relaxed">
+            <p className="home-desc mt-1.5 max-w-2xl text-[12.5px] leading-snug text-[#A1A1AA] sm:mt-2.5 sm:text-[13.5px] sm:leading-relaxed 2xl:mt-3 2xl:text-[14px]">
               A personal manual ledger for the albums that soundtrack your gym sessions - plus quiet
               days logged as None. No algorithms, no streams, just cover art and attendance.
             </p>
             {hasNamedUser && (
-              <p className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717A] sm:mt-2">
+              <p className="home-owner mt-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717A] sm:mt-2">
                 Ledger owner: {firstName}
               </p>
             )}
@@ -230,7 +230,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
         {/* Today's Gym Session Strip (compact horizontal record on mobile, full strip on desktop) */}
         <div
-          className={`atmo-surface atmo-border rounded-[2px] border px-3 py-2 sm:flex sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5 sm:py-4 ${
+          className={`home-today atmo-surface atmo-border rounded-[2px] border px-3 py-2 sm:flex sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5 sm:py-3.5 2xl:py-4 ${
             todaySession
               ? 'flex flex-col gap-1.5'
               : 'flex items-center justify-between gap-2.5'
@@ -242,7 +242,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 {todaySession.logs.slice(0, 2).map((log, idx) => (
                   <div
                     key={log.id}
-                    className={`w-10 shrink-0 sm:w-12 ${idx > 0 ? '-ml-3 ring-2 ring-[#090909] sm:-ml-4' : ''}`}
+                    className={`home-today-thumb w-10 shrink-0 sm:w-12 ${idx > 0 ? '-ml-3 ring-2 ring-[#090909] sm:-ml-4' : ''}`}
                   >
                     <AlbumArtwork
                       title={log.album.title}
@@ -257,7 +257,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </div>
             ) : (
               <span
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[2px] border sm:h-12 sm:w-12 ${
+                className={`home-today-icon flex h-9 w-9 shrink-0 items-center justify-center rounded-[2px] border sm:h-12 sm:w-12 ${
                   todaySession
                     ? 'border-[#B7F000]/40 bg-[#B7F000]/[0.08] text-[#B7F000]'
                     : 'border-[#F5F5F2]/[0.12] bg-[#090909] text-[#71717A]'
@@ -346,9 +346,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </header>
 
       {/* Primary Asymmetric Showcase + Attendance Pulse Spread */}
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-stretch">
+      <section className="grid grid-cols-1 gap-5 xl:grid-cols-12 xl:items-stretch xl:gap-6">
         {/* Featured Gatefold Stage (Left 8 cols) */}
-        <div className="atmo-surface atmo-border relative rounded-[2px] border lg:col-span-8">
+        <div className="atmo-surface atmo-border relative rounded-[2px] border xl:col-span-8">
           {featuredItem ? (
             <>
               <AmbientSleeveBackdrop
@@ -357,7 +357,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 releaseId={featuredItem.album.musicbrainzReleaseId}
                 className="rounded-[2px]"
               />
-              <div className="relative z-10 grid h-full grid-cols-1 gap-3 p-3.5 sm:p-7 md:grid-cols-12 md:items-center md:gap-8">
+              <div className="home-stage-grid relative z-10 grid h-full grid-cols-1 gap-3 p-3.5 sm:p-6 md:grid-cols-12 md:items-center md:gap-7 2xl:p-7 2xl:gap-8">
                 {/* Mobile Top Status & Turntable Control Row */}
                 <div className="flex items-center justify-between gap-2 md:hidden">
                   <span className="truncate font-mono text-[10px] uppercase tracking-[0.12em] text-[#B7F000] tabular-nums">
@@ -382,7 +382,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </div>
 
                 {/* Large Physical Vinyl Sleeve + Spinning Disc */}
-                <div className="mx-auto w-full max-w-[244px] md:col-span-6 md:mx-0 md:max-w-none">
+                <div className="home-stage-vinyl mx-auto w-full max-w-[244px] md:col-span-6 md:mx-0 md:max-w-[340px] xl:max-w-none">
                   <button
                     type="button"
                     onClick={() => onOpenAlbum(featuredItem.album)}
@@ -406,7 +406,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </div>
 
                 {/* Editorial Sleeve Info & Progress */}
-                <div className="flex flex-col justify-between gap-3 md:col-span-6 md:gap-5">
+                <div className="home-stage-info flex min-w-0 flex-col justify-between gap-3 md:col-span-6 md:gap-5">
                   <div>
                     <div className="hidden flex-wrap items-center justify-between gap-2 md:flex">
                       <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#B7F000] tabular-nums">
@@ -430,7 +430,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       </button>
                     </div>
 
-                    <h2 className="type-display text-[clamp(1.5rem,3vw,2.65rem)] font-medium leading-[1.06] text-[#F5F5F2] md:mt-3">
+                    <h2 className="home-stage-title type-display text-[clamp(1.5rem,2.8vw,2.65rem)] font-medium leading-[1.06] text-[#F5F5F2] md:mt-3">
                       {featuredItem.album.title}
                     </h2>
                     <p className="mt-0.5 type-editorial-italic text-base text-[#D4D4D8] md:mt-1.5 md:text-lg">
@@ -454,7 +454,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
                   {/* In-progress Track Ring Card */}
                   {featuredItem.isInProgress && featuredItem.summary?.progress && (
-                    <div className="flex items-center gap-3 rounded-[2px] border border-[#B7F000]/30 bg-[#090909]/70 p-2.5 backdrop-blur-xs sm:gap-4 sm:p-3.5">
+                    <div className="home-stage-progress flex items-center gap-3 rounded-[2px] border border-[#B7F000]/30 bg-[#090909]/70 p-2.5 backdrop-blur-xs sm:gap-4 sm:p-3.5">
                       <VinylProgressRing
                         percent={Math.max(4, featuredItem.summary.progress.percentComplete ?? 0)}
                         size={52}
@@ -563,8 +563,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
 
         {/* Right Column: Attendance & Listening Pulse Dial (4 cols) */}
-        <aside className="atmo-surface atmo-border flex flex-col justify-between gap-6 rounded-[2px] border p-5 sm:p-6 lg:col-span-4">
-          <div className="flex items-center justify-between border-b border-[#F5F5F2]/[0.09] pb-3.5">
+        <aside className="home-pulse atmo-surface atmo-border flex flex-col justify-between gap-5 rounded-[2px] border p-5 xl:col-span-4 xl:p-5 2xl:gap-6 2xl:p-6">
+          <div className="home-pulse-head flex items-center justify-between border-b border-[#F5F5F2]/[0.09] pb-3.5">
             <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#A1A1AA]">
               Attendance &amp; Pulse
             </span>
@@ -577,22 +577,23 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center gap-5">
+          <div className="flex flex-wrap items-center gap-4 sm:flex-nowrap 2xl:gap-5">
             <VinylPlatterStats
               musicPct={musicSharePct}
               repeatPct={stats.repeatStats.repeatRatePercent}
               completionRatioPct={completedSharePct}
               size={132}
+              className="home-pulse-dial"
               centerLabel={`${musicSharePct}%`}
               centerSublabel="Music"
               ariaLabel={`${musicSharePct} percent of visits with music`}
             />
-            <div className="min-w-0 flex-1 space-y-2.5">
+            <div className="min-w-[128px] flex-1 space-y-2.5">
               <div>
                 <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#A1A1AA]">
                   Current streak
                 </p>
-                <p className="mt-0.5 type-display text-4xl font-medium leading-none text-[#B7F000] tabular-nums">
+                <p className="home-pulse-streak mt-0.5 type-display text-4xl font-medium leading-none text-[#B7F000] tabular-nums">
                   {stats.currentStreak}
                   <span className="ml-1.5 font-mono text-[11px] font-normal text-[#A1A1AA]">
                     {stats.currentStreak === 1 ? 'day' : 'days'}
@@ -629,7 +630,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-x-5 gap-y-3.5 border-t border-[#F5F5F2]/[0.09] pt-4 sm:grid-cols-3 lg:grid-cols-2">
+          <div className="home-pulse-metrics grid grid-cols-2 gap-x-5 gap-y-3 border-t border-[#F5F5F2]/[0.09] pt-4 sm:grid-cols-3 xl:grid-cols-2">
             {[
               { label: 'Gym visits', value: stats.totalGymVisits },
               { label: 'Album logs', value: stats.totalAlbumLogs },
@@ -642,7 +643,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <p className="font-mono text-[9px] uppercase tracking-[0.08em] text-[#71717A] whitespace-nowrap">
                   {m.label}
                 </p>
-                <p className="mt-1 type-display text-xl font-medium leading-none text-[#F5F5F2] tabular-nums">
+                <p className="home-pulse-value mt-1 type-display text-xl font-medium leading-none text-[#F5F5F2] tabular-nums">
                   {m.value}
                 </p>
               </div>
@@ -716,7 +717,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       )}
 
       {/* Recent Gym Visits Timeline + Monthly Calendar (prioritized above collection shelf) */}
-      <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:gap-10">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:gap-6 xl:gap-10">
         {/* Left: Recent Gym Visits Timeline */}
         <section className="lg:col-span-7">
           <EditorialSectionHeader
@@ -869,7 +870,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     onClick={() =>
                       session ? onOpenCalendarDate(cell.dateStr) : onLogDate(cell.dateStr)
                     }
-                    className={`relative flex aspect-square min-h-[38px] flex-col items-center justify-center rounded-[2px] font-mono text-[11px] tabular-nums transition-colors ${
+                    className={`relative flex aspect-square min-h-[34px] flex-col items-center justify-center rounded-[2px] font-mono text-[11px] tabular-nums transition-colors sm:min-h-[38px] ${
                       !cell.inMonth
                         ? 'text-[#3F3F46] hover:bg-[#1A1A1A]'
                         : isToday
