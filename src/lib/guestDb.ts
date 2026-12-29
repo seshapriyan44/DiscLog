@@ -1,10 +1,19 @@
-import type { AlbumInput, AlbumRecord, GymSessionRecord, ListeningLogRecord } from '../types.ts';
+import type {
+  AlbumInput,
+  AlbumRecord,
+  AlbumTracklistResponse,
+  GymSessionRecord,
+  ListeningLogRecord,
+  TrackCompletionInput,
+  TrackCompletionRecord,
+} from '../types.ts';
 import {
   buildCoverArtUrl,
   isCustomArtworkDataUrl,
   isMusicBrainzUuid,
   upgradeCoverArtUrl,
 } from './artwork.ts';
+import { deduplicateTrackCompletions, isValidTrackKey, makeTrackKey } from './progress.ts';
 
 const DB_NAME = 'recordly_guest_db';
 const DB_VERSION = 1;
@@ -14,7 +23,9 @@ const META_STORE = 'meta';
 const FALLBACK_SESSIONS_KEY = 'recordly:guest:sessions';
 const FALLBACK_NAME_KEY = 'recordly:guest:displayName';
 const FALLBACK_ARTWORK_KEY = 'recordly:guest:customArtwork';
+const FALLBACK_TRACKLIST_PREFIX = 'recordly:tracklist:';
 const CUSTOM_ARTWORK_PREFIX = 'customArtwork:';
+const TRACKLIST_CACHE_PREFIX = 'tracklist:';
 
 function stableNegativeId(seed: string): number {
   let hash = 2166136261;
@@ -145,6 +156,38 @@ async function loadGuestCustomArtworkMap(): Promise<Record<string, string>> {
   }
 }
 
+function buildGuestTrackCompletionRecords(
+  tracks: TrackCompletionInput[],
+  sessionDate: string,
+  sessionId: number,
+  albumId: number,
+  rgId: string,
+  nowIso: string,
+): TrackCompletionRecord[] {
+  const deduped = deduplicateTrackCompletions(
+    tracks.map((t) => ({
+      ...t,
+      trackKey: isValidTrackKey(t.trackKey)
+        ? t.trackKey.trim()
+        : makeTrackKey(t.discNumber, t.trackNumber),
+    })),
+  );
+  return deduped.map((t) => ({
+    id: stableNegativeId(`track:${sessionDate}:${rgId}:${t.trackKey}`),
+    profileId: 0,
+    gymSessionId: sessionId,
+    albumId,
+    trackKey: t.trackKey,
+    providerTrackId: t.providerTrackId ?? null,
+    discNumber: t.discNumber,
+    trackNumber: t.trackNumber,
+    trackTitle: t.trackTitle.trim() || `Track ${t.trackNumber}`,
+    durationMs:
+      typeof t.durationMs === 'number' && t.durationMs > 0 ? Math.round(t.durationMs) : null,
+    createdAt: nowIso,
+  }));
+}
+
 function applyArtworkMapToSessions(
   sessions: GymSessionRecord[],
   customMap: Record<string, string>,
@@ -160,9 +203,22 @@ function applyArtworkMapToSessions(
           : isMusicBrainzUuid(log.album.musicbrainzReleaseGroupId)
             ? buildCoverArtUrl('release-group', log.album.musicbrainzReleaseGroupId, '1200')
             : null;
-      if (nextUrl === log.album.artworkUrl) return log;
+      const normalizedPartial = Boolean(log.isPartial);
+      const normalizedSnapshot = log.totalTracksSnapshot ?? null;
+      const normalizedTracks = Array.isArray(log.trackCompletions) ? log.trackCompletions : [];
+      if (
+        nextUrl === log.album.artworkUrl &&
+        log.isPartial === normalizedPartial &&
+        log.totalTracksSnapshot === normalizedSnapshot &&
+        log.trackCompletions === normalizedTracks
+      ) {
+        return log;
+      }
       return {
         ...log,
+        isPartial: normalizedPartial,
+        totalTracksSnapshot: normalizedSnapshot,
+        trackCompletions: normalizedTracks,
         album: {
           ...log.album,
           artworkUrl: nextUrl,
@@ -271,11 +327,33 @@ export async function upsertGuestSession(
           savedCustom ? { ...input, artworkUrl: savedCustom } : input,
           nowIso,
         );
+    const hasExplicitPartial = typeof input.isPartial === 'boolean';
+    const hasExplicitTracks = Array.isArray(input.trackCompletions);
+    const isPartial = hasExplicitPartial ? Boolean(input.isPartial) : Boolean(existingLog?.isPartial);
+    const totalTracksSnapshot =
+      typeof input.totalTracksSnapshot === 'number' && input.totalTracksSnapshot > 0
+        ? input.totalTracksSnapshot
+        : input.totalTracksSnapshot === null
+          ? null
+          : (existingLog?.totalTracksSnapshot ?? album.trackCount ?? null);
+    const trackCompletions = hasExplicitTracks
+      ? buildGuestTrackCompletionRecords(
+          input.trackCompletions ?? [],
+          sessionDate,
+          sessionId,
+          album.id,
+          input.musicbrainzReleaseGroupId,
+          nowIso,
+        )
+      : (existingLog?.trackCompletions ?? []);
     return {
       id: existingLog?.id ?? stableNegativeId(`log:${sessionDate}:${input.musicbrainzReleaseGroupId}`),
       gymSessionId: sessionId,
       albumId: album.id,
       sortOrder: idx,
+      isPartial,
+      totalTracksSnapshot,
+      trackCompletions,
       createdAt: existingLog?.createdAt ?? nowIso,
       album,
     };
@@ -288,6 +366,110 @@ export async function upsertGuestSession(
     createdAt: existing?.createdAt ?? nowIso,
     updatedAt: nowIso,
     logs,
+  };
+
+  await putGuestSessionRecord(record);
+  return record;
+}
+
+export async function upsertGuestPartialAlbumProgress(
+  sessionDate: string,
+  albumInput: AlbumInput,
+  payload: {
+    isPartial: boolean;
+    totalTracksSnapshot?: number | null;
+    tracks: TrackCompletionInput[];
+  },
+): Promise<GymSessionRecord> {
+  const existingSessions = await loadGuestSessions();
+  const existing = existingSessions.find((s) => s.sessionDate === sessionDate) ?? null;
+  const nowIso = new Date().toISOString();
+  const sessionId = existing?.id ?? stableNegativeId(`session:${sessionDate}`);
+  const rgId = albumInput.musicbrainzReleaseGroupId;
+
+  const customMap = await loadGuestCustomArtworkMap();
+  const savedCustom = customMap[rgId];
+  const existingLog = existing?.logs.find(
+    (l) => l.album.musicbrainzReleaseGroupId === rgId,
+  );
+  const effectiveTrackCount =
+    albumInput.trackCount ??
+    existingLog?.album.trackCount ??
+    (typeof payload.totalTracksSnapshot === 'number' && payload.totalTracksSnapshot > 0
+      ? payload.totalTracksSnapshot
+      : null);
+
+  const album = existingLog
+    ? {
+        ...existingLog.album,
+        musicbrainzReleaseId:
+          existingLog.album.musicbrainzReleaseId ?? albumInput.musicbrainzReleaseId ?? null,
+        trackCount: effectiveTrackCount,
+        releaseDate: existingLog.album.releaseDate ?? albumInput.releaseDate ?? null,
+        artworkUrl:
+          savedCustom ??
+          (isCustomArtworkDataUrl(existingLog.album.artworkUrl)
+            ? existingLog.album.artworkUrl
+            : existingLog.album.artworkUrl
+              ? upgradeCoverArtUrl(existingLog.album.artworkUrl, '1200')
+              : albumInput.artworkUrl
+                ? upgradeCoverArtUrl(albumInput.artworkUrl, '1200')
+                : null),
+      }
+    : buildGuestAlbum(
+        {
+          ...albumInput,
+          trackCount: effectiveTrackCount,
+          artworkUrl: savedCustom ?? albumInput.artworkUrl ?? null,
+        },
+        nowIso,
+      );
+
+  const tracks = buildGuestTrackCompletionRecords(
+    payload.tracks,
+    sessionDate,
+    sessionId,
+    album.id,
+    rgId,
+    nowIso,
+  );
+
+  const otherLogs = (existing?.logs ?? []).filter(
+    (l) => l.album.musicbrainzReleaseGroupId !== rgId,
+  );
+
+  let nextLogs: ListeningLogRecord[];
+  if (payload.isPartial && tracks.length === 0) {
+    nextLogs = otherLogs.map((l, idx) => ({ ...l, sortOrder: idx }));
+  } else {
+    const updatedLog: ListeningLogRecord = {
+      id: existingLog?.id ?? stableNegativeId(`log:${sessionDate}:${rgId}`),
+      gymSessionId: sessionId,
+      albumId: album.id,
+      sortOrder: existingLog?.sortOrder ?? otherLogs.length,
+      isPartial: payload.isPartial,
+      totalTracksSnapshot:
+        typeof payload.totalTracksSnapshot === 'number' && payload.totalTracksSnapshot > 0
+          ? payload.totalTracksSnapshot
+          : effectiveTrackCount,
+      trackCompletions: tracks,
+      createdAt: existingLog?.createdAt ?? nowIso,
+      album,
+    };
+    nextLogs = existingLog
+      ? (existing?.logs ?? []).map((l) =>
+          l.album.musicbrainzReleaseGroupId === rgId ? updatedLog : l,
+        )
+      : [...otherLogs, updatedLog];
+  }
+
+  const record: GymSessionRecord = {
+    id: sessionId,
+    profileId: 0,
+    sessionDate,
+    createdAt: existing?.createdAt ?? nowIso,
+    updatedAt: nowIso,
+    logs: nextLogs,
   };
 
   await putGuestSessionRecord(record);
@@ -548,4 +730,86 @@ export async function saveGuestDisplayName(displayName: string): Promise<string>
     }
   }
   return cleaned;
+}
+
+export async function loadCachedTracklist(
+  rgId: string,
+): Promise<AlbumTracklistResponse | null> {
+  if (!hasIndexedDB()) {
+    try {
+      const raw = localStorage.getItem(`${FALLBACK_TRACKLIST_PREFIX}${rgId}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as AlbumTracklistResponse;
+      return parsed && Array.isArray(parsed.tracks) ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+  try {
+    const db = await openGuestDb();
+    try {
+      const value = await new Promise<unknown>((resolve, reject) => {
+        const tx = db.transaction(META_STORE, 'readonly');
+        const req = tx.objectStore(META_STORE).get(`${TRACKLIST_CACHE_PREFIX}${rgId}`);
+        req.onsuccess = () => resolve((req.result as { value?: unknown } | undefined)?.value);
+        req.onerror = () => reject(req.error);
+      });
+      if (
+        value &&
+        typeof value === 'object' &&
+        Array.isArray((value as AlbumTracklistResponse).tracks)
+      ) {
+        return value as AlbumTracklistResponse;
+      }
+      return null;
+    } finally {
+      db.close();
+    }
+  } catch {
+    try {
+      const raw = localStorage.getItem(`${FALLBACK_TRACKLIST_PREFIX}${rgId}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as AlbumTracklistResponse;
+      return parsed && Array.isArray(parsed.tracks) ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+}
+
+export async function saveCachedTracklist(
+  rgId: string,
+  data: AlbumTracklistResponse,
+): Promise<void> {
+  if (!data || !Array.isArray(data.tracks) || data.tracks.length === 0) return;
+  if (!hasIndexedDB()) {
+    try {
+      localStorage.setItem(`${FALLBACK_TRACKLIST_PREFIX}${rgId}`, JSON.stringify(data));
+    } catch {
+      // Ignore storage quota errors
+    }
+    return;
+  }
+  try {
+    const db = await openGuestDb();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(META_STORE, 'readwrite');
+        tx.objectStore(META_STORE).put({
+          key: `${TRACKLIST_CACHE_PREFIX}${rgId}`,
+          value: data,
+        });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+  } catch {
+    try {
+      localStorage.setItem(`${FALLBACK_TRACKLIST_PREFIX}${rgId}`, JSON.stringify(data));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
 }

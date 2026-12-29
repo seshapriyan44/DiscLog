@@ -2,9 +2,11 @@ import type {
   AlbumInput,
   AlbumRecord,
   AlbumSearchResponse,
+  AlbumTracklistResponse,
   GymSessionRecord,
   PendingMutation,
   ProfileRecord,
+  TrackCompletionInput,
 } from '../types.ts';
 import { authFetch } from './firebase.ts';
 import { resolveApiUrl } from './apiBase.ts';
@@ -99,6 +101,34 @@ export async function addAlbumToSessionApi(
   return data.session;
 }
 
+export async function savePartialProgressApi(
+  sessionDate: string,
+  album: AlbumInput,
+  payload: {
+    isPartial: boolean;
+    totalTracksSnapshot?: number | null;
+    tracks: TrackCompletionInput[];
+  },
+): Promise<GymSessionRecord> {
+  const res = await authFetch(
+    `/api/sessions/${encodeURIComponent(sessionDate)}/albums/progress`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({
+        album,
+        isPartial: payload.isPartial,
+        totalTracksSnapshot: payload.totalTracksSnapshot ?? null,
+        tracks: payload.tracks,
+      }),
+    },
+  );
+  const data = await parseJsonOrThrow<{ session: GymSessionRecord }>(
+    res,
+    'Could not save listening progress.',
+  );
+  return data.session;
+}
+
 export async function removeAlbumFromSessionApi(
   sessionDate: string,
   albumId: number,
@@ -181,6 +211,20 @@ export async function resetAlbumArtworkApi(rgid: string): Promise<AlbumRecord> {
   return data.album;
 }
 
+export async function fetchAlbumTracklistApi(
+  rgId: string,
+  releaseId?: string | null,
+  signal?: AbortSignal,
+): Promise<AlbumTracklistResponse> {
+  const qs = releaseId ? `?releaseId=${encodeURIComponent(releaseId)}` : '';
+  const url = resolveApiUrl(`/api/albums/by-rg/${encodeURIComponent(rgId)}/tracks${qs}`);
+  const res = await fetch(url, { signal });
+  return await parseJsonOrThrow<AlbumTracklistResponse>(
+    res,
+    'Could not load album tracklist.',
+  );
+}
+
 export async function replayMutation(mutation: PendingMutation): Promise<void> {
   if (mutation.type === 'upsert_session') {
     const mode = mutation.payload?.mode ?? 'none';
@@ -194,6 +238,14 @@ export async function replayMutation(mutation: PendingMutation): Promise<void> {
   }
   if (mutation.type === 'add_album' && mutation.payload?.album) {
     await addAlbumToSessionApi(mutation.sessionDate, mutation.payload.album);
+    return;
+  }
+  if (mutation.type === 'save_partial_progress' && mutation.payload?.album) {
+    await savePartialProgressApi(mutation.sessionDate, mutation.payload.album, {
+      isPartial: mutation.payload.isPartial ?? true,
+      totalTracksSnapshot: mutation.payload.totalTracksSnapshot ?? null,
+      tracks: mutation.payload.tracks ?? [],
+    });
     return;
   }
   if (mutation.type === 'remove_album' && mutation.payload?.albumId !== undefined) {

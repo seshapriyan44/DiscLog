@@ -1,6 +1,7 @@
 import type { DiaryAlbumSummary, GymSessionRecord } from '../types.ts';
 import { isCustomArtworkDataUrl } from './artwork.ts';
 import { addDaysToDateStr, diffDays, getMonthKey, getTodayLocalDateStr, getYearKey } from './date.ts';
+import { collectCompletedListenEvents, computeAlbumProgress } from './progress.ts';
 
 export interface MonthlyBreakdown {
   monthKey: string;
@@ -42,6 +43,10 @@ export interface AlbumLogStats {
   totalAlbumLogs: number;
   uniqueAlbums: number;
   uniqueArtists: number;
+  inProgressAlbumsCount: number;
+  partialSessionCount: number;
+  totalTracksLogged: number;
+  inProgressAlbums: DiaryAlbumSummary[];
   currentStreak: number;
   longestStreak: number;
   currentStreakStart: string | null;
@@ -108,8 +113,13 @@ export function buildDiaryAlbums(sessions: GymSessionRecord[]): DiaryAlbumSummar
     }
   }
 
-  for (const summary of byRgId.values()) {
+  for (const [rgId, summary] of byRgId.entries()) {
     summary.dates.sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
+    const progress = computeAlbumProgress(rgId, sessions, {
+      knownTrackCount: summary.album.trackCount,
+    });
+    summary.progress = progress;
+    summary.logCount = progress.completedListenCount;
   }
 
   return Array.from(byRgId.values()).sort((a, b) => {
@@ -234,21 +244,28 @@ export function calculateStats(
   const totalGymVisits = normalizedSessions.length;
   let musicVisits = 0;
   let noneVisits = 0;
-  let totalAlbumLogs = 0;
+  let partialSessionCount = 0;
+  let totalTracksLogged = 0;
 
   const monthlyMap = new Map<string, MonthlyBreakdown>();
   const yearlyMap = new Map<string, YearlyBreakdown>();
-  const artistMap = new Map<string, { artistName: string; logCount: number; albums: Set<string>; lastLoggedDate: string }>();
 
   for (const session of normalizedSessions) {
-    const logCount = session.logs.length;
-    const isMusic = logCount > 0;
+    const isMusic = session.logs.length > 0;
     if (isMusic) {
       musicVisits += 1;
     } else {
       noneVisits += 1;
     }
-    totalAlbumLogs += logCount;
+
+    for (const log of session.logs) {
+      if (log.isPartial) {
+        partialSessionCount += 1;
+      }
+      if (Array.isArray(log.trackCompletions)) {
+        totalTracksLogged += log.trackCompletions.length;
+      }
+    }
 
     const mk = getMonthKey(session.sessionDate);
     const mEntry = monthlyMap.get(mk) ?? {
@@ -261,7 +278,6 @@ export function calculateStats(
     mEntry.visits += 1;
     if (isMusic) mEntry.musicVisits += 1;
     else mEntry.noneVisits += 1;
-    mEntry.albumLogs += logCount;
     monthlyMap.set(mk, mEntry);
 
     const yk = getYearKey(session.sessionDate);
@@ -275,31 +291,59 @@ export function calculateStats(
     yEntry.visits += 1;
     if (isMusic) yEntry.musicVisits += 1;
     else yEntry.noneVisits += 1;
-    yEntry.albumLogs += logCount;
     yearlyMap.set(yk, yEntry);
+  }
 
-    for (const log of session.logs) {
-      const artistKey = log.album.artistName.trim().toLowerCase();
-      const existing = artistMap.get(artistKey);
-      if (!existing) {
-        artistMap.set(artistKey, {
-          artistName: log.album.artistName,
-          logCount: 1,
-          albums: new Set([log.album.musicbrainzReleaseGroupId]),
-          lastLoggedDate: session.sessionDate,
-        });
-      } else {
-        existing.logCount += 1;
-        existing.albums.add(log.album.musicbrainzReleaseGroupId);
-        if (session.sessionDate > existing.lastLoggedDate) {
-          existing.lastLoggedDate = session.sessionDate;
-        }
+  // Only completed full-album listens and completed multi-day partial runs count toward album totals
+  const completedEvents = collectCompletedListenEvents(normalizedSessions);
+  const totalAlbumLogs = completedEvents.length;
+
+  const artistMap = new Map<
+    string,
+    { artistName: string; logCount: number; albums: Set<string>; lastLoggedDate: string }
+  >();
+
+  for (const event of completedEvents) {
+    const mk = getMonthKey(event.sessionDate);
+    const mEntry = monthlyMap.get(mk);
+    if (mEntry) mEntry.albumLogs += 1;
+
+    const yk = getYearKey(event.sessionDate);
+    const yEntry = yearlyMap.get(yk);
+    if (yEntry) yEntry.albumLogs += 1;
+
+    const artistKey = event.artistName.trim().toLowerCase();
+    const existing = artistMap.get(artistKey);
+    if (!existing) {
+      artistMap.set(artistKey, {
+        artistName: event.artistName,
+        logCount: 1,
+        albums: new Set([event.rgId]),
+        lastLoggedDate: event.sessionDate,
+      });
+    } else {
+      existing.logCount += 1;
+      existing.albums.add(event.rgId);
+      if (event.sessionDate > existing.lastLoggedDate) {
+        existing.lastLoggedDate = event.sessionDate;
       }
     }
   }
 
   const diaryAlbums = buildDiaryAlbums(normalizedSessions);
-  const uniqueAlbums = diaryAlbums.length;
+  const completedAlbums = diaryAlbums.filter((a) => a.logCount > 0);
+  const inProgressAlbums = diaryAlbums
+    .filter((a) => a.progress?.status === 'in_progress')
+    .sort((a, b) => {
+      const aDates = a.progress?.inProgressSessionDates ?? [];
+      const bDates = b.progress?.inProgressSessionDates ?? [];
+      const aLatest = aDates[aDates.length - 1] ?? a.lastLoggedDate;
+      const bLatest = bDates[bDates.length - 1] ?? b.lastLoggedDate;
+      if (aLatest !== bLatest) return aLatest < bLatest ? 1 : -1;
+      return a.album.title.localeCompare(b.album.title);
+    });
+
+  const uniqueAlbums = completedAlbums.length;
   const uniqueArtists = artistMap.size;
 
   const streaks = calculateStreaks(
@@ -312,7 +356,7 @@ export function calculateStats(
   );
   const yearly = Array.from(yearlyMap.values()).sort((a, b) => (a.year < b.year ? 1 : -1));
 
-  const topAlbums = [...diaryAlbums].sort((a, b) => {
+  const topAlbums = [...completedAlbums].sort((a, b) => {
     if (b.logCount !== a.logCount) return b.logCount - a.logCount;
     if (b.lastLoggedDate !== a.lastLoggedDate) {
       return b.lastLoggedDate.localeCompare(a.lastLoggedDate);
@@ -338,7 +382,7 @@ export function calculateStats(
   let albumsLoggedThreePlus = 0;
   let totalRepeatLogs = 0;
 
-  for (const item of diaryAlbums) {
+  for (const item of completedAlbums) {
     if (item.logCount === 1) albumsLoggedOnce += 1;
     if (item.logCount >= 2) {
       albumsLoggedMultiple += 1;
@@ -366,6 +410,10 @@ export function calculateStats(
     totalAlbumLogs,
     uniqueAlbums,
     uniqueArtists,
+    inProgressAlbumsCount: inProgressAlbums.length,
+    partialSessionCount,
+    totalTracksLogged,
+    inProgressAlbums,
     ...streaks,
     monthly,
     yearly,

@@ -15,6 +15,7 @@ import {
   replayMutation,
   resetAlbumArtworkApi,
   saveAlbumArtworkApi,
+  savePartialProgressApi,
   saveSession,
   updateDisplayName,
 } from './lib/api.ts';
@@ -36,6 +37,7 @@ import {
   removeAlbumFromGuestSession,
   saveGuestDisplayName,
   setGuestAlbumArtwork,
+  upsertGuestPartialAlbumProgress,
   upsertGuestSession,
 } from './lib/guestDb.ts';
 import { buildCoverArtUrl, isCustomArtworkDataUrl } from './lib/artwork.ts';
@@ -50,6 +52,7 @@ import type {
   GymSessionRecord,
   PendingMutation,
   ProfileRecord,
+  TrackCompletionInput,
 } from './types.ts';
 import { AppShell } from './components/AppShell.tsx';
 import { HomeView } from './components/HomeView.tsx';
@@ -481,6 +484,89 @@ export default function App() {
           setCalendarDate(sessionDate);
           setActiveView('calendar');
           showToast('Connection lost. Saved locally and queued to sync.', 'neutral');
+          return;
+        }
+        throw error;
+      }
+    },
+    [authUser, showToast],
+  );
+
+  const handleSavePartialProgress = useCallback(
+    async (
+      sessionDate: string,
+      album: AlbumInput,
+      payload: {
+        isPartial: boolean;
+        totalTracksSnapshot?: number | null;
+        tracks: TrackCompletionInput[];
+        completedAlbumNow?: boolean;
+      },
+    ) => {
+      const dateLabel = formatDisplayDate(sessionDate, { includeYear: false });
+      const count = payload.tracks.length;
+      const successMsg = payload.completedAlbumNow
+        ? `Completed ${album.title} on ${dateLabel}.`
+        : payload.isPartial && count === 0
+          ? `Cleared track progress for ${dateLabel}.`
+          : `Saved ${count} ${count === 1 ? 'track' : 'tracks'} for ${dateLabel}.`;
+
+      if (!authUser) {
+        const saved = await upsertGuestPartialAlbumProgress(sessionDate, album, payload);
+        setGuestSessions((prev) =>
+          [saved, ...prev.filter((s) => s.sessionDate !== saved.sessionDate)].sort((a, b) =>
+            a.sessionDate < b.sessionDate ? 1 : a.sessionDate > b.sessionDate ? -1 : 0,
+          ),
+        );
+        showToast(successMsg, 'success');
+        return;
+      }
+
+      const uid = authUser.uid;
+      if (!navigator.onLine) {
+        const queued = enqueueMutation(uid, {
+          id: makeMutationId(),
+          type: 'save_partial_progress',
+          sessionDate,
+          createdAt: new Date().toISOString(),
+          payload: {
+            album,
+            isPartial: payload.isPartial,
+            totalTracksSnapshot: payload.totalTracksSnapshot ?? null,
+            tracks: payload.tracks,
+          },
+        });
+        setPendingQueue(queued);
+        showToast('Progress saved offline. Will sync automatically when reconnected.', 'neutral');
+        return;
+      }
+
+      try {
+        const saved = await savePartialProgressApi(sessionDate, album, payload);
+        setCloudBaseSessions((prev) => {
+          const next = [saved, ...prev.filter((s) => s.sessionDate !== saved.sessionDate)].sort(
+            (a, b) => (a.sessionDate < b.sessionDate ? 1 : a.sessionDate > b.sessionDate ? -1 : 0),
+          );
+          saveCachedSessions(uid, next);
+          return next;
+        });
+        showToast(successMsg, 'success');
+      } catch (error) {
+        if (isLikelyNetworkError(error)) {
+          const queued = enqueueMutation(uid, {
+            id: makeMutationId(),
+            type: 'save_partial_progress',
+            sessionDate,
+            createdAt: new Date().toISOString(),
+            payload: {
+              album,
+              isPartial: payload.isPartial,
+              totalTracksSnapshot: payload.totalTracksSnapshot ?? null,
+              tracks: payload.tracks,
+            },
+          });
+          setPendingQueue(queued);
+          showToast('Connection lost. Progress saved locally and queued to sync.', 'neutral');
           return;
         }
         throw error;
@@ -943,7 +1029,7 @@ export default function App() {
                 {migrationPrompt.plan.skippedIdenticalCount > 0
                   ? `, ${migrationPrompt.plan.skippedIdenticalCount} already synced`
                   : ''}
-                ). Duplicate albums are automatically skipped.
+                ). Duplicate albums and track completions are merged safely.
               </p>
             </div>
           </div>
@@ -1020,9 +1106,11 @@ export default function App() {
             <AlbumDetailView
               album={selectedAlbum}
               summary={activeAlbumSummary}
+              sessions={sessions}
               isOnline={isOnline}
               onBack={() => handleNavigate('diary')}
               onLogAgain={handleLogAgain}
+              onSavePartialProgress={handleSavePartialProgress}
               onOpenCalendarDate={handleOpenCalendarDate}
               onAlbumEnriched={handleAlbumEnriched}
               onSaveAlbumArtwork={handleSaveAlbumArtwork}
@@ -1038,6 +1126,8 @@ export default function App() {
               diaryAlbums={diaryAlbums}
               isOnline={isOnline}
               onSaveSession={handleSaveSession}
+              onSavePartialProgress={handleSavePartialProgress}
+              onOpenCalendarDate={handleOpenCalendarDate}
               onDeleteSession={handleDeleteSession}
               onConsumePrefill={() => setPrefillAlbum(null)}
               onCancel={() => handleNavigate('home')}

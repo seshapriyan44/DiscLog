@@ -14,6 +14,7 @@ import {
   getSessionByDate,
   getSessionsForProfile,
   removeAlbumFromSession,
+  savePartialAlbumProgress,
   setAlbumCustomArtworkForProfile,
   updateProfileDisplayName,
   upsertGymSession,
@@ -22,6 +23,7 @@ import {
   MusicBrainzError,
   fetchReleaseGroupDetails,
 } from './src/server/musicbrainz.ts';
+import { fetchAlbumTracklist } from './src/server/tracklists.ts';
 import {
   getProviderStatuses,
   searchAlbumsMultiProvider,
@@ -34,6 +36,7 @@ import {
   isValidAlbumKey,
 } from './src/lib/artwork.ts';
 import { isValidDateStr } from './src/lib/date.ts';
+import { isValidTrackKey } from './src/lib/progress.ts';
 import { createScopedCorsMiddleware } from './src/server/cors.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -79,6 +82,18 @@ function hasValidRasterMagicBytes(dataUrl: string): boolean {
   return false;
 }
 
+const trackCompletionInputSchema = z.object({
+  trackKey: z
+    .string()
+    .trim()
+    .refine((k) => isValidTrackKey(k), 'Invalid track key format'),
+  providerTrackId: z.string().trim().max(160).nullable().optional(),
+  discNumber: z.number().int().positive().max(99),
+  trackNumber: z.number().int().positive().max(500),
+  trackTitle: z.string().trim().min(1).max(300),
+  durationMs: z.number().int().positive().max(86_400_000).nullable().optional(),
+});
+
 const albumInputSchema = z.object({
   musicbrainzReleaseGroupId: z
     .string()
@@ -99,6 +114,16 @@ const albumInputSchema = z.object({
     .optional(),
   trackCount: z.number().int().positive().max(2000).nullable().optional(),
   primaryType: z.string().trim().max(64).nullable().optional(),
+  isPartial: z.boolean().optional(),
+  totalTracksSnapshot: z.number().int().positive().max(2000).nullable().optional(),
+  trackCompletions: z.array(trackCompletionInputSchema).max(500).optional(),
+});
+
+const partialProgressSchema = z.object({
+  album: albumInputSchema,
+  isPartial: z.boolean(),
+  totalTracksSnapshot: z.number().int().positive().max(2000).nullable().optional(),
+  tracks: z.array(trackCompletionInputSchema).max(500),
 });
 
 const customArtworkSchema = z.object({
@@ -372,6 +397,31 @@ async function startServer() {
     }
   });
 
+  app.put('/api/sessions/:date/albums/progress', requireAuth, async (req: AuthRequest, res) => {
+    const dateStr = String(req.params['date'] ?? '');
+    if (!isValidDateStr(dateStr)) {
+      res.status(400).json({ error: 'Invalid date format. Use YYYY-MM-DD.' });
+      return;
+    }
+    const parsed = partialProgressSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid track progress payload.' });
+      return;
+    }
+    try {
+      const profile = await resolveProfile(req);
+      const session = await savePartialAlbumProgress(profile.id, dateStr, parsed.data.album, {
+        isPartial: parsed.data.isPartial,
+        totalTracksSnapshot: parsed.data.totalTracksSnapshot ?? null,
+        tracks: parsed.data.tracks,
+      });
+      res.json({ session });
+    } catch (error) {
+      console.error('PUT /api/sessions/:date/albums/progress error:', error);
+      res.status(500).json({ error: 'Failed to save listening progress.' });
+    }
+  });
+
   app.delete('/api/sessions/:date/albums/:albumId', requireAuth, async (req: AuthRequest, res) => {
     const dateStr = String(req.params['date'] ?? '');
     const albumId = Number(req.params['albumId']);
@@ -402,6 +452,48 @@ async function startServer() {
     } catch (error) {
       console.error('DELETE /api/sessions/:date error:', error);
       res.status(500).json({ error: 'Failed to delete gym session.' });
+    }
+  });
+
+  app.get('/api/albums/by-rg/:rgid/tracks', checkMbRateLimit, async (req, res) => {
+    const rgid = String(req.params['rgid'] ?? '');
+    if (!isValidAlbumKey(rgid)) {
+      res.status(400).json({ error: 'Invalid album identifier.' });
+      return;
+    }
+    const releaseId =
+      typeof req.query['releaseId'] === 'string' && UUID_RE.test(req.query['releaseId'])
+        ? req.query['releaseId']
+        : null;
+    const controller = new AbortController();
+    const onClose = () => {
+      if (!res.writableEnded) controller.abort();
+    };
+    req.once('close', onClose);
+    try {
+      const tracklist = await fetchAlbumTracklist(rgid, {
+        releaseId,
+        signal: controller.signal,
+      });
+      res.setHeader(
+        'Cache-Control',
+        tracklist.unavailable ? 'no-store' : 'public, max-age=3600',
+      );
+      res.json(tracklist);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      console.warn('GET /api/albums/by-rg/:rgid/tracks error:', error);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        musicbrainzReleaseGroupId: rgid,
+        source: 'unknown',
+        totalTracks: null,
+        tracks: [],
+        unavailable: true,
+        message: 'Could not load the tracklist right now. You can retry or log the full album.',
+      });
+    } finally {
+      req.removeListener('close', onClose);
     }
   });
 

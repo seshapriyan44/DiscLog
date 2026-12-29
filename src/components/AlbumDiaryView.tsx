@@ -5,6 +5,7 @@ import { getReleaseYear } from '../lib/date.ts';
 import { VinylAlbum, VinylToggleButton } from './VinylAlbum.tsx';
 
 type SortOption = 'recent' | 'alpha' | 'count';
+type StatusFilter = 'all' | 'in_progress' | 'completed';
 
 interface AlbumDiaryViewProps {
   diaryAlbums: DiaryAlbumSummary[];
@@ -19,6 +20,7 @@ export const AlbumDiaryView: React.FC<AlbumDiaryViewProps> = ({
 }) => {
   const [search, setSearch] = useState('');
   const [artistFilter, setArtistFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [sortBy, setSortBy] = useState<SortOption>('recent');
   const [revealedId, setRevealedId] = useState<string | null>(null);
 
@@ -31,10 +33,17 @@ export const AlbumDiaryView: React.FC<AlbumDiaryViewProps> = ({
     return names.sort((a, b) => a.localeCompare(b));
   }, [diaryAlbums]);
 
+  const inProgressCount = useMemo(
+    () => diaryAlbums.filter((item) => item.progress?.status === 'in_progress').length,
+    [diaryAlbums],
+  );
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const rows = diaryAlbums.filter((item) => {
       if (artistFilter !== 'all' && item.album.artistName !== artistFilter) return false;
+      if (statusFilter === 'in_progress' && item.progress?.status !== 'in_progress') return false;
+      if (statusFilter === 'completed' && item.logCount <= 0) return false;
       if (!q) return true;
       return (
         item.album.title.toLowerCase().includes(q) ||
@@ -59,7 +68,7 @@ export const AlbumDiaryView: React.FC<AlbumDiaryViewProps> = ({
       });
     }
     return sorted;
-  }, [diaryAlbums, search, artistFilter, sortBy]);
+  }, [diaryAlbums, search, artistFilter, statusFilter, sortBy]);
 
   const totalLogs = useMemo(
     () => diaryAlbums.reduce((sum, item) => sum + item.logCount, 0),
@@ -80,7 +89,15 @@ export const AlbumDiaryView: React.FC<AlbumDiaryViewProps> = ({
             <span aria-hidden="true" className="mx-2 text-[#6C6B64]">
               /
             </span>
-            {totalLogs} total {totalLogs === 1 ? 'log' : 'logs'}
+            {totalLogs} completed {totalLogs === 1 ? 'log' : 'logs'}
+            {inProgressCount > 0 && (
+              <>
+                <span aria-hidden="true" className="mx-2 text-[#6C6B64]">
+                  /
+                </span>
+                <span className="text-[#C9F23D]">{inProgressCount} in progress</span>
+              </>
+            )}
           </p>
           <h1 className="mt-3 type-display text-[clamp(2.5rem,6vw,4.75rem)] font-extrabold leading-[0.94] text-[#F0EDE6]">
             Album Diary
@@ -137,6 +154,35 @@ export const AlbumDiaryView: React.FC<AlbumDiaryViewProps> = ({
               </option>
             ))}
           </select>
+
+          {inProgressCount > 0 && (
+            <div
+              className="flex items-center border border-[#F0EDE6]/[0.14]"
+              role="group"
+              aria-label="Filter by progress"
+            >
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  { id: 'in_progress', label: 'In progress' },
+                  { id: 'completed', label: 'Completed' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setStatusFilter(opt.id)}
+                  className={`type-condensed min-h-[40px] px-3 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                    statusFilter === opt.id
+                      ? 'bg-[#C9F23D] text-[#0B0B0A]'
+                      : 'bg-transparent text-[#9B9991] hover:text-[#F0EDE6]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
 
           <div
             className="flex items-center border border-[#F0EDE6]/[0.14]"
@@ -238,13 +284,31 @@ export const AlbumDiaryView: React.FC<AlbumDiaryViewProps> = ({
                       <span>{String(idx + 1).padStart(2, '0')}</span>
                       <span>
                         {year ? `${year} · ` : ''}
-                        <span className="text-[#C9F23D]">×{item.logCount}</span>
+                        {item.progress?.status === 'in_progress' ? (
+                          <span className="text-[#C9F23D]">
+                            {item.progress.totalTracks
+                              ? `${item.progress.completedCount}/${item.progress.totalTracks}`
+                              : `${item.progress.completedCount} trk`}
+                          </span>
+                        ) : (
+                          <span className="text-[#C9F23D]">×{item.logCount}</span>
+                        )}
                       </span>
                     </div>
+                    {item.progress?.status === 'in_progress' && (
+                      <div className="mt-1.5 h-[2px] w-full bg-[#F0EDE6]/[0.1]">
+                        <div
+                          className="h-full bg-[#C9F23D]"
+                          style={{ width: `${Math.max(5, item.progress.percentComplete ?? 0)}%` }}
+                        />
+                      </div>
+                    )}
                     <p className="mt-1 truncate font-display text-[16px] font-bold leading-snug text-[#F0EDE6] transition-colors group-hover:text-[#C9F23D]">
                       {item.album.title}
                     </p>
-                    <p className="truncate text-xs text-[#9B9991]">{item.album.artistName}</p>
+                    <p className="truncate text-xs text-[#9B9991]">
+                      {item.album.artistName}
+                    </p>
                   </button>
                   <VinylToggleButton
                     albumTitle={item.album.title}

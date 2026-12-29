@@ -1,5 +1,12 @@
-import type { AlbumInput, GymSessionRecord, PendingMutation } from '../types.ts';
+import type {
+  AlbumInput,
+  GymSessionRecord,
+  PendingMutation,
+  TrackCompletionInput,
+  TrackCompletionRecord,
+} from '../types.ts';
 import { buildCoverArtUrl, isMusicBrainzUuid, upgradeCoverArtUrl } from './artwork.ts';
+import { deduplicateTrackCompletions, isValidTrackKey, makeTrackKey } from './progress.ts';
 
 function sessionsCacheKey(uid: string): string {
   return `recordly:sessions:${uid}`;
@@ -86,6 +93,20 @@ export function reduceMutationQueue(
     return next;
   }
 
+  if (mutation.type === 'save_partial_progress' && mutation.payload?.album) {
+    const rgId = mutation.payload.album.musicbrainzReleaseGroupId;
+    const next = existing.filter(
+      (item) =>
+        !(
+          item.sessionDate === mutation.sessionDate &&
+          (item.type === 'save_partial_progress' || item.type === 'add_album') &&
+          item.payload?.album?.musicbrainzReleaseGroupId === rgId
+        ),
+    );
+    next.push(mutation);
+    return next;
+  }
+
   if (mutation.type === 'remove_album') {
     const rgId = mutation.payload?.musicbrainzReleaseGroupId;
     const albumId = mutation.payload?.albumId;
@@ -98,7 +119,10 @@ export function reduceMutationQueue(
         continue;
       }
 
-      if (item.type === 'add_album' && item.payload?.album?.musicbrainzReleaseGroupId === rgId) {
+      if (
+        (item.type === 'add_album' || item.type === 'save_partial_progress') &&
+        item.payload?.album?.musicbrainzReleaseGroupId === rgId
+      ) {
         handledInQueue = true;
         continue;
       }
@@ -225,16 +249,148 @@ export function applyPendingQueue(
           const matchedExisting = existing?.logs.find(
             (l) => l.album.musicbrainzReleaseGroupId === a.musicbrainzReleaseGroupId,
           );
+          const albumId = matchedExisting?.albumId ?? nextTempId();
+          const hasExplicitTracks = Array.isArray(a.trackCompletions);
+          const trackCompletions: TrackCompletionRecord[] = hasExplicitTracks
+            ? deduplicateTrackCompletions(
+                (a.trackCompletions ?? []).map((t) => ({
+                  ...t,
+                  trackKey: isValidTrackKey(t.trackKey)
+                    ? t.trackKey.trim()
+                    : makeTrackKey(t.discNumber, t.trackNumber),
+                })),
+              ).map((t) => ({
+                id: nextTempId(),
+                profileId: existing?.profileId ?? 0,
+                gymSessionId: sessionId,
+                albumId,
+                trackKey: t.trackKey,
+                providerTrackId: t.providerTrackId ?? null,
+                discNumber: t.discNumber,
+                trackNumber: t.trackNumber,
+                trackTitle: t.trackTitle,
+                durationMs: t.durationMs ?? null,
+                createdAt: nowIso,
+              }))
+            : (matchedExisting?.trackCompletions ?? []);
           return {
             id: matchedExisting?.id ?? nextTempId(),
             gymSessionId: sessionId,
-            albumId: matchedExisting?.albumId ?? nextTempId(),
+            albumId,
             sortOrder: idx,
+            isPartial:
+              typeof a.isPartial === 'boolean'
+                ? a.isPartial
+                : Boolean(matchedExisting?.isPartial),
+            totalTracksSnapshot:
+              typeof a.totalTracksSnapshot === 'number'
+                ? a.totalTracksSnapshot
+                : a.totalTracksSnapshot === null
+                  ? null
+                  : (matchedExisting?.totalTracksSnapshot ?? a.trackCount ?? null),
+            trackCompletions,
             createdAt: matchedExisting?.createdAt ?? nowIso,
             album: matchedExisting?.album ?? tempAlbumRecord(a),
           };
         }),
       });
+      continue;
+    }
+
+    if (item.type === 'save_partial_progress' && item.payload?.album) {
+      const input = item.payload.album;
+      const rgId = input.musicbrainzReleaseGroupId;
+      const isPartial = item.payload.isPartial ?? true;
+      const rawTracks: TrackCompletionInput[] = item.payload.tracks ?? [];
+      const dedupedTracks = deduplicateTrackCompletions(
+        rawTracks.map((t) => ({
+          ...t,
+          trackKey: isValidTrackKey(t.trackKey)
+            ? t.trackKey.trim()
+            : makeTrackKey(t.discNumber, t.trackNumber),
+        })),
+      );
+      const snapshot =
+        typeof item.payload.totalTracksSnapshot === 'number' &&
+        item.payload.totalTracksSnapshot > 0
+          ? item.payload.totalTracksSnapshot
+          : input.trackCount ?? null;
+
+      let existing = byDate.get(item.sessionDate);
+      if (!existing) {
+        existing = {
+          id: nextTempId(),
+          profileId: 0,
+          sessionDate: item.sessionDate,
+          createdAt: item.createdAt,
+          updatedAt: item.createdAt,
+          pendingSync: true,
+          logs: [],
+        };
+        byDate.set(item.sessionDate, existing);
+      }
+
+      const matched = existing.logs.find(
+        (l) => l.album.musicbrainzReleaseGroupId === rgId,
+      );
+
+      if (isPartial && dedupedTracks.length === 0) {
+        existing.logs = existing.logs
+          .filter((l) => l.album.musicbrainzReleaseGroupId !== rgId)
+          .map((l, idx) => ({ ...l, sortOrder: idx }));
+        existing.updatedAt = item.createdAt;
+        existing.pendingSync = true;
+        continue;
+      }
+
+      const album = matched
+        ? {
+            ...matched.album,
+            trackCount: matched.album.trackCount ?? snapshot ?? input.trackCount ?? null,
+          }
+        : tempAlbumRecord({ ...input, trackCount: input.trackCount ?? snapshot });
+
+      const completionRecords: TrackCompletionRecord[] = dedupedTracks.map((t) => ({
+        id: nextTempId(),
+        profileId: existing!.profileId,
+        gymSessionId: existing!.id,
+        albumId: album.id,
+        trackKey: t.trackKey,
+        providerTrackId: t.providerTrackId ?? null,
+        discNumber: t.discNumber,
+        trackNumber: t.trackNumber,
+        trackTitle: t.trackTitle,
+        durationMs: t.durationMs ?? null,
+        createdAt: item.createdAt,
+      }));
+
+      if (matched) {
+        existing.logs = existing.logs.map((l) =>
+          l.album.musicbrainzReleaseGroupId === rgId
+            ? {
+                ...l,
+                isPartial,
+                totalTracksSnapshot: snapshot ?? l.totalTracksSnapshot ?? null,
+                trackCompletions: completionRecords,
+                album,
+              }
+            : l,
+        );
+      } else {
+        existing.logs.push({
+          id: nextTempId(),
+          gymSessionId: existing.id,
+          albumId: album.id,
+          sortOrder: existing.logs.length,
+          isPartial,
+          totalTracksSnapshot: snapshot,
+          trackCompletions: completionRecords,
+          createdAt: item.createdAt,
+          album,
+        });
+      }
+      existing.updatedAt = item.createdAt;
+      existing.pendingSync = true;
       continue;
     }
 
@@ -252,6 +408,9 @@ export function applyPendingQueue(
             gymSessionId: existing.id,
             albumId: album.id,
             sortOrder: existing.logs.length,
+            isPartial: false,
+            totalTracksSnapshot: album.trackCount ?? null,
+            trackCompletions: [],
             createdAt: item.createdAt,
             album,
           });
@@ -274,6 +433,9 @@ export function applyPendingQueue(
               gymSessionId: sessionId,
               albumId: album.id,
               sortOrder: 0,
+              isPartial: false,
+              totalTracksSnapshot: album.trackCount ?? null,
+              trackCompletions: [],
               createdAt: item.createdAt,
               album,
             },

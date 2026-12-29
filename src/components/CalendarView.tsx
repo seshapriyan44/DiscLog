@@ -18,6 +18,11 @@ import {
   getTodayLocalDateStr,
   parseDateParts,
 } from '../lib/date.ts';
+import {
+  collectCompletedListenEvents,
+  computeAlbumProgress,
+  formatTrackRangeLabel,
+} from '../lib/progress.ts';
 import { AlbumArtwork } from './AlbumArtwork.tsx';
 
 interface CalendarViewProps {
@@ -71,18 +76,19 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     let visits = 0;
     let musicVisits = 0;
     let noneVisits = 0;
-    let albumLogs = 0;
     for (const s of sessions) {
       if (s.sessionDate.startsWith(monthKey)) {
         visits += 1;
         if (s.logs.length > 0) {
           musicVisits += 1;
-          albumLogs += s.logs.length;
         } else {
           noneVisits += 1;
         }
       }
     }
+    const albumLogs = collectCompletedListenEvents(sessions).filter((e) =>
+      e.sessionDate.startsWith(monthKey),
+    ).length;
     return { visits, musicVisits, noneVisits, albumLogs };
   }, [sessions, monthKey]);
 
@@ -385,6 +391,27 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                   ? ` · ${getReleaseYear(log.album.releaseDate)}`
                                   : ''}
                               </p>
+                              {log.isPartial ? (() => {
+                                const prog = computeAlbumProgress(
+                                  log.album.musicbrainzReleaseGroupId,
+                                  sessions,
+                                  { knownTrackCount: log.totalTracksSnapshot ?? log.album.trackCount },
+                                );
+                                const entry = prog.sessions.find(
+                                  (e) => e.sessionDate === selectedDate && e.isPartial,
+                                );
+                                const completedToday = Boolean(entry?.completedRunOnDate);
+                                return (
+                                  <p className="mt-1 font-mono text-[10px] text-[#C9F23D] tabular-nums">
+                                    {formatTrackRangeLabel(log.trackCompletions ?? [])} ·{' '}
+                                    {completedToday ? 'Completed' : 'In progress'}
+                                  </p>
+                                );
+                              })() : (
+                                <p className="mt-1 font-mono text-[10px] text-[#6C6B64]">
+                                  Full album
+                                </p>
+                              )}
                             </div>
                           </button>
 

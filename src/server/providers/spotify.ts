@@ -95,6 +95,18 @@ async function fetchAccessToken(forceRefresh = false): Promise<string> {
   }
 }
 
+export function isSpotifyConfigured(): boolean {
+  return getCredentials() !== null;
+}
+
+export async function getSpotifyAccessToken(forceRefresh = false): Promise<string> {
+  return await fetchAccessToken(forceRefresh);
+}
+
+export function clearSpotifyCachedToken(): void {
+  cachedToken = null;
+}
+
 interface SpotifyImage {
   url: string;
   height?: number;

@@ -3,6 +3,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  ListChecks,
   Loader2,
   Plus,
   RotateCw,
@@ -17,8 +18,10 @@ import type {
   AlbumInput,
   DiaryAlbumSummary,
   GymSessionRecord,
+  ListeningLogRecord,
   MetadataProviderName,
   MusicBrainzSearchResult,
+  TrackCompletionInput,
 } from '../types.ts';
 import { ApiError, searchAlbumsApi } from '../lib/api.ts';
 import {
@@ -27,7 +30,17 @@ import {
   getReleaseYear,
   getTodayLocalDateStr,
 } from '../lib/date.ts';
+import {
+  findMatchingDiaryAlbum,
+  formatTrackRangeLabel,
+  isValidTrackKey,
+  makeTrackKey,
+} from '../lib/progress.ts';
 import { AlbumArtwork } from './AlbumArtwork.tsx';
+import {
+  TrackSelectionPanel,
+  type TrackSelectionSubmitPayload,
+} from './TrackSelectionPanel.tsx';
 import { VinylLoader } from './VinylAlbum.tsx';
 
 interface LogSessionViewProps {
@@ -41,6 +54,17 @@ interface LogSessionViewProps {
     mode: 'music' | 'none',
     albums: AlbumInput[],
   ) => Promise<void>;
+  onSavePartialProgress: (
+    sessionDate: string,
+    album: AlbumInput,
+    payload: {
+      isPartial: boolean;
+      totalTracksSnapshot?: number | null;
+      tracks: TrackCompletionInput[];
+      completedAlbumNow?: boolean;
+    },
+  ) => Promise<void>;
+  onOpenCalendarDate: (dateStr: string) => void;
   onDeleteSession: (sessionDate: string) => Promise<void>;
   onConsumePrefill: () => void;
   onCancel?: () => void;
@@ -66,6 +90,26 @@ function toAlbumInput(a: {
     trackCount: a.trackCount ?? null,
     primaryType: a.primaryType ?? null,
   };
+}
+
+function logToAlbumInput(log: ListeningLogRecord): AlbumInput {
+  const base = toAlbumInput(log.album);
+  const trackCompletions: TrackCompletionInput[] = (log.trackCompletions ?? []).map((t) => ({
+    trackKey: isValidTrackKey(t.trackKey)
+      ? t.trackKey.trim()
+      : makeTrackKey(t.discNumber, t.trackNumber),
+    providerTrackId: t.providerTrackId ?? null,
+    discNumber: t.discNumber,
+    trackNumber: t.trackNumber,
+    trackTitle: t.trackTitle,
+    durationMs: t.durationMs ?? null,
+  }));
+  if (typeof log.isPartial === 'boolean' || trackCompletions.length > 0) {
+    base.isPartial = Boolean(log.isPartial);
+    base.totalTracksSnapshot = log.totalTracksSnapshot ?? log.album.trackCount ?? null;
+    base.trackCompletions = trackCompletions;
+  }
+  return base;
 }
 
 interface SearchErrorState {
@@ -225,6 +269,8 @@ export const LogSessionView: React.FC<LogSessionViewProps> = ({
   diaryAlbums,
   isOnline,
   onSaveSession,
+  onSavePartialProgress,
+  onOpenCalendarDate,
   onDeleteSession,
   onConsumePrefill,
   onCancel,
@@ -233,6 +279,7 @@ export const LogSessionView: React.FC<LogSessionViewProps> = ({
   const [dateStr, setDateStr] = useState(initialDate || todayStr);
   const [mode, setMode] = useState<'music' | 'none'>('music');
   const [selectedAlbums, setSelectedAlbums] = useState<AlbumInput[]>([]);
+  const [activeTrackAlbum, setActiveTrackAlbum] = useState<AlbumInput | null>(null);
   const [query, setQuery] = useState('');
   const [searchResults, setSearchResults] = useState<MusicBrainzSearchResult[]>([]);
   const [resultsQuery, setResultsQuery] = useState('');
@@ -252,6 +299,7 @@ export const LogSessionView: React.FC<LogSessionViewProps> = ({
   const activeRequestKeyRef = useRef<string | null>(null);
   const latestRequestIdRef = useRef(0);
   const immediateSearchRef = useRef(false);
+  const trackPanelRef = useRef<HTMLDivElement | null>(null);
 
   const sessionMap = useMemo(() => {
     const map = new Map<string, GymSessionRecord>();
@@ -274,34 +322,30 @@ export const LogSessionView: React.FC<LogSessionViewProps> = ({
     if (existing) {
       if (existing.logs.length > 0) {
         setMode('music');
-        const loaded = existing.logs.map((l) => toAlbumInput(l.album));
-        if (
-          prefillAlbum &&
-          !loaded.some((a) => a.musicbrainzReleaseGroupId === prefillAlbum.musicbrainzReleaseGroupId)
-        ) {
-          loaded.push(prefillAlbum);
-        }
+        const loaded = existing.logs.map((l) => logToAlbumInput(l));
         setSelectedAlbums(loaded);
       } else {
-        if (prefillAlbum) {
-          setMode('music');
-          setSelectedAlbums([prefillAlbum]);
-        } else {
-          setMode('none');
-          setSelectedAlbums([]);
-        }
+        setMode(prefillAlbum ? 'music' : 'none');
+        setSelectedAlbums([]);
       }
     } else {
       setMode('music');
-      setSelectedAlbums(prefillAlbum ? [prefillAlbum] : []);
+      setSelectedAlbums([]);
+    }
+    if (prefillAlbum) {
+      setMode('music');
+      setActiveTrackAlbum(prefillAlbum);
+      onConsumePrefill();
     }
     setConfirmDelete(false);
     setFormError(null);
-    if (prefillAlbum) {
-      onConsumePrefill();
-    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dateStr, sessions.length]);
+
+  useEffect(() => {
+    if (!activeTrackAlbum || !trackPanelRef.current) return;
+    trackPanelRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [activeTrackAlbum]);
 
   useEffect(() => {
     const cleaned = query.trim();
@@ -439,23 +483,96 @@ export const LogSessionView: React.FC<LogSessionViewProps> = ({
     [selectedAlbums],
   );
 
-  const toggleAlbum = (candidate: AlbumInput) => {
+  /**
+   * Resolves a search result to the canonical diary album when it matches an already-logged
+   * release (exact RG ID first, then unambiguous normalized title + artist match) so progress
+   * restores reliably across providers and duplicate album rows are avoided.
+   */
+  const resolveCanonicalAlbum = (candidate: AlbumInput): AlbumInput => {
+    const matched = findMatchingDiaryAlbum(candidate, diaryAlbums);
+    if (!matched) return candidate;
+    return {
+      musicbrainzReleaseGroupId: matched.album.musicbrainzReleaseGroupId,
+      musicbrainzReleaseId:
+        matched.album.musicbrainzReleaseId ?? candidate.musicbrainzReleaseId ?? null,
+      title: matched.album.title,
+      artistName: matched.album.artistName,
+      releaseDate: matched.album.releaseDate ?? candidate.releaseDate ?? null,
+      artworkUrl: matched.album.artworkUrl ?? candidate.artworkUrl ?? null,
+      trackCount: matched.album.trackCount ?? candidate.trackCount ?? null,
+      primaryType: matched.album.primaryType ?? candidate.primaryType ?? null,
+    };
+  };
+
+  const openTrackSelector = (candidate: AlbumInput) => {
     setFormError(null);
-    setSelectedAlbums((prev) => {
-      const exists = prev.some(
-        (a) => a.musicbrainzReleaseGroupId === candidate.musicbrainzReleaseGroupId,
-      );
-      if (exists) {
-        return prev.filter(
-          (a) => a.musicbrainzReleaseGroupId !== candidate.musicbrainzReleaseGroupId,
-        );
-      }
-      return [...prev, candidate];
-    });
+    setMode('music');
+    setActiveTrackAlbum(resolveCanonicalAlbum(candidate));
   };
 
   const removeSelected = (rgId: string) => {
     setSelectedAlbums((prev) => prev.filter((a) => a.musicbrainzReleaseGroupId !== rgId));
+    if (activeTrackAlbum?.musicbrainzReleaseGroupId === rgId) {
+      setActiveTrackAlbum(null);
+    }
+  };
+
+  const handleLogFromTrackPanel = async (payload: TrackSelectionSubmitPayload) => {
+    if (saveLockRef.current || saving) return;
+    setFormError(null);
+    saveLockRef.current = true;
+    setSaving(true);
+    try {
+      const rgId = payload.album.musicbrainzReleaseGroupId;
+      const otherQueued = selectedAlbums.filter((a) => a.musicbrainzReleaseGroupId !== rgId);
+
+      if (otherQueued.length === 0) {
+        // Single-album log: persist safely via partial-progress endpoint (preserves any other logs on dateStr)
+        await onSavePartialProgress(dateStr, payload.album, {
+          isPartial: payload.isPartial,
+          totalTracksSnapshot: payload.totalTracksSnapshot,
+          tracks: payload.tracks,
+          completedAlbumNow: payload.completedAlbumNow,
+        });
+        setQuery('');
+        setSearchResults([]);
+        setActiveTrackAlbum(null);
+        onOpenCalendarDate(dateStr);
+        return;
+      }
+
+      // Multi-album visit queue: save all queued albums together with this album's selected tracks
+      const existsInQueue = selectedAlbums.some((a) => a.musicbrainzReleaseGroupId === rgId);
+      const nextAlbums = existsInQueue
+        ? selectedAlbums.map((a) =>
+            a.musicbrainzReleaseGroupId === rgId ? payload.album : a,
+          )
+        : [...selectedAlbums, payload.album];
+      await onSaveSession(dateStr, 'music', nextAlbums);
+      setQuery('');
+      setSearchResults([]);
+      setActiveTrackAlbum(null);
+    } finally {
+      setSaving(false);
+      saveLockRef.current = false;
+    }
+  };
+
+  const handleAddToQueueFromPanel = (payload: TrackSelectionSubmitPayload) => {
+    setFormError(null);
+    const rgId = payload.album.musicbrainzReleaseGroupId;
+    setSelectedAlbums((prev) => {
+      const exists = prev.some((a) => a.musicbrainzReleaseGroupId === rgId);
+      if (exists) {
+        return prev.map((a) =>
+          a.musicbrainzReleaseGroupId === rgId ? payload.album : a,
+        );
+      }
+      return [...prev, payload.album];
+    });
+    setActiveTrackAlbum(null);
+    setQuery('');
+    setSearchResults([]);
   };
 
   const handleSave = async () => {
@@ -507,8 +624,8 @@ export const LogSessionView: React.FC<LogSessionViewProps> = ({
           {existingSession ? 'Edit gym visit' : 'Log gym visit'}
         </h1>
         <p className="mt-3 max-w-xl text-sm text-[#9B9991]">
-          Record the albums you heard during this visit, or choose None when you trained without
-          music.
+          Search an album, tick the tracks you listened to completely, and log your session — or
+          switch to Full album or None.
         </p>
       </header>
 
@@ -611,7 +728,7 @@ export const LogSessionView: React.FC<LogSessionViewProps> = ({
               <span className="block font-display text-base font-bold text-[#F0EDE6]">
                 With Music
               </span>
-              <span className="block text-xs text-[#9B9991]">Log one or more albums</span>
+              <span className="block text-xs text-[#9B9991]">Log tracks or full albums</span>
             </div>
           </button>
 
@@ -673,55 +790,123 @@ export const LogSessionView: React.FC<LogSessionViewProps> = ({
 
             {selectedAlbums.length === 0 ? (
               <div className="border border-dashed border-[#F0EDE6]/[0.14] px-4 py-7 text-center text-xs text-[#9B9991]">
-                Search albums or select from your diary contact sheet below.
+                Search an album below to pick tracks and log immediately, or queue multiple records.
               </div>
             ) : (
               <ul className="divide-y divide-[#F0EDE6]/[0.08] border-b border-[#F0EDE6]/[0.12]">
-                {selectedAlbums.map((album, idx) => (
-                  <li
-                    key={album.musicbrainzReleaseGroupId}
-                    className="flex items-center justify-between gap-3 py-3"
-                  >
-                    <div className="flex min-w-0 items-center gap-3.5">
-                      <span className="w-6 font-mono text-xs text-[#C9F23D] tabular-nums">
-                        {String(idx + 1).padStart(2, '0')}
-                      </span>
-                      <div className="w-12 shrink-0">
-                        <AlbumArtwork
-                          title={album.title}
-                          artistName={album.artistName}
-                          artworkUrl={album.artworkUrl}
-                          releaseGroupId={album.musicbrainzReleaseGroupId}
-                          releaseId={album.musicbrainzReleaseId}
-                          size="xs"
-                        />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="truncate font-display text-sm font-bold text-[#F0EDE6]">
-                          {album.title}
-                        </p>
-                        <p className="truncate text-xs text-[#9B9991]">
-                          {album.artistName}
-                          {getReleaseYear(album.releaseDate)
-                            ? ` · ${getReleaseYear(album.releaseDate)}`
-                            : ''}
-                        </p>
-                      </div>
-                    </div>
+                {selectedAlbums.map((album, idx) => {
+                  const existingLog = existingSession?.logs.find(
+                    (l) =>
+                      l.album.musicbrainzReleaseGroupId === album.musicbrainzReleaseGroupId,
+                  );
+                  const isPartial =
+                    typeof album.isPartial === 'boolean'
+                      ? album.isPartial
+                      : Boolean(existingLog?.isPartial);
+                  const trackList =
+                    Array.isArray(album.trackCompletions) && album.trackCompletions.length > 0
+                      ? album.trackCompletions
+                      : existingLog?.trackCompletions ?? [];
+                  const isEditingThis =
+                    activeTrackAlbum?.musicbrainzReleaseGroupId ===
+                    album.musicbrainzReleaseGroupId;
 
-                    <button
-                      type="button"
-                      onClick={() => removeSelected(album.musicbrainzReleaseGroupId)}
-                      className="inline-flex h-10 w-10 shrink-0 items-center justify-center text-[#6C6B64] transition-colors hover:text-[#F0EDE6]"
-                      aria-label={`Remove ${album.title}`}
+                  return (
+                    <li
+                      key={album.musicbrainzReleaseGroupId}
+                      className={`flex items-center justify-between gap-3 py-3 ${
+                        isEditingThis ? 'bg-[#C9F23D]/[0.05] px-2 -mx-2' : ''
+                      }`}
                     >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </li>
-                ))}
+                      <div className="flex min-w-0 items-center gap-3.5">
+                        <span className="w-6 font-mono text-xs text-[#C9F23D] tabular-nums">
+                          {String(idx + 1).padStart(2, '0')}
+                        </span>
+                        <div className="w-12 shrink-0">
+                          <AlbumArtwork
+                            title={album.title}
+                            artistName={album.artistName}
+                            artworkUrl={album.artworkUrl}
+                            releaseGroupId={album.musicbrainzReleaseGroupId}
+                            releaseId={album.musicbrainzReleaseId}
+                            size="xs"
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="truncate font-display text-sm font-bold text-[#F0EDE6]">
+                            {album.title}
+                          </p>
+                          <p className="truncate text-xs text-[#9B9991]">
+                            {album.artistName}
+                            {getReleaseYear(album.releaseDate)
+                              ? ` · ${getReleaseYear(album.releaseDate)}`
+                              : ''}
+                          </p>
+                          <p
+                            className={`mt-0.5 font-mono text-[10px] tabular-nums ${
+                              isPartial ? 'text-[#C9F23D]' : 'text-[#6C6B64]'
+                            }`}
+                          >
+                            {isPartial
+                              ? `Partial · ${formatTrackRangeLabel(trackList)}`
+                              : 'Full album'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => openTrackSelector(album)}
+                          className="type-condensed inline-flex h-9 items-center gap-1 border border-[#F0EDE6]/[0.16] px-2.5 text-[10px] font-bold text-[#F0EDE6] transition-colors hover:border-[#C9F23D] hover:text-[#C9F23D]"
+                        >
+                          <ListChecks className="h-3.5 w-3.5" />
+                          <span>Edit tracks</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeSelected(album.musicbrainzReleaseGroupId)}
+                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center text-[#6C6B64] transition-colors hover:text-[#F0EDE6]"
+                          aria-label={`Remove ${album.title}`}
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>
+
+          {/* Inline Track Selection Panel — shown directly BEFORE logging */}
+          {activeTrackAlbum && (
+            <div ref={trackPanelRef}>
+              <TrackSelectionPanel
+                album={activeTrackAlbum}
+                initialDraft={
+                  selectedAlbums.find(
+                    (a) =>
+                      a.musicbrainzReleaseGroupId === activeTrackAlbum.musicbrainzReleaseGroupId,
+                  ) ?? null
+                }
+                isInQueue={selectedIds.has(activeTrackAlbum.musicbrainzReleaseGroupId)}
+                otherQueuedCount={
+                  selectedAlbums.filter(
+                    (a) =>
+                      a.musicbrainzReleaseGroupId !== activeTrackAlbum.musicbrainzReleaseGroupId,
+                  ).length
+                }
+                sessionDate={dateStr}
+                sessions={sessions}
+                isOnline={isOnline}
+                saving={saving}
+                onLogListening={handleLogFromTrackPanel}
+                onAddToQueue={handleAddToQueueFromPanel}
+                onClose={() => setActiveTrackAlbum(null)}
+              />
+            </div>
+          )}
 
           {/* Album search */}
           <div className="space-y-3">
@@ -847,15 +1032,27 @@ export const LogSessionView: React.FC<LogSessionViewProps> = ({
                     }`}
                   >
                     {searchResults.map((result) => {
-                      const isSelected = selectedIds.has(result.musicbrainzReleaseGroupId);
+                      const matchedDiary = findMatchingDiaryAlbum(result, diaryAlbums);
+                      const canonicalRgId =
+                        matchedDiary?.album.musicbrainzReleaseGroupId ??
+                        result.musicbrainzReleaseGroupId;
+                      const isSelected = selectedIds.has(canonicalRgId);
+                      const isActiveInPanel =
+                        activeTrackAlbum?.musicbrainzReleaseGroupId === canonicalRgId;
                       const year = getReleaseYear(result.releaseDate);
+                      const progress = matchedDiary?.progress;
+
                       return (
                         <li key={result.musicbrainzReleaseGroupId}>
                           <button
                             type="button"
-                            onClick={() => toggleAlbum(toAlbumInput(result))}
+                            onClick={() => openTrackSelector(toAlbumInput(result))}
                             className={`flex min-h-[68px] w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors ${
-                              isSelected ? 'bg-[#C9F23D]/[0.09]' : 'hover:bg-[#1A1A17]'
+                              isActiveInPanel
+                                ? 'bg-[#C9F23D]/[0.14]'
+                                : isSelected
+                                  ? 'bg-[#C9F23D]/[0.07]'
+                                  : 'hover:bg-[#1A1A17]'
                             }`}
                           >
                             <div className="flex min-w-0 items-center gap-3.5">
@@ -863,8 +1060,12 @@ export const LogSessionView: React.FC<LogSessionViewProps> = ({
                                 <AlbumArtwork
                                   title={result.title}
                                   artistName={result.artistName}
-                                  artworkUrl={result.artworkThumbUrl ?? result.artworkUrl}
-                                  releaseGroupId={result.musicbrainzReleaseGroupId}
+                                  artworkUrl={
+                                    matchedDiary?.album.artworkUrl ??
+                                    result.artworkThumbUrl ??
+                                    result.artworkUrl
+                                  }
+                                  releaseGroupId={canonicalRgId}
                                   releaseId={result.musicbrainzReleaseId}
                                   releaseDate={result.releaseDate}
                                   size="sm"
@@ -879,12 +1080,27 @@ export const LogSessionView: React.FC<LogSessionViewProps> = ({
                                   {year ? ` · ${year}` : ''}
                                   {result.primaryType ? ` · ${result.primaryType}` : ''}
                                 </p>
+                                {progress?.status === 'in_progress' && (
+                                  <p className="mt-0.5 font-mono text-[10px] text-[#C9F23D] tabular-nums">
+                                    In progress · {progress.completedCount}
+                                    {progress.totalTracks !== null
+                                      ? `/${progress.totalTracks} tracks`
+                                      : ' tracks'}{' '}
+                                    · Resume
+                                  </p>
+                                )}
+                                {progress?.status === 'completed' && (
+                                  <p className="mt-0.5 font-mono text-[10px] text-[#9B9991] tabular-nums">
+                                    Completed · {progress.completedListenCount}{' '}
+                                    {progress.completedListenCount === 1 ? 'listen' : 'listens'}
+                                  </p>
+                                )}
                               </div>
                             </div>
 
                             <span
                               className={`flex h-8 w-8 shrink-0 items-center justify-center border transition-colors ${
-                                isSelected
+                                isActiveInPanel || isSelected
                                   ? 'border-[#C9F23D] bg-[#C9F23D] text-[#0B0B0A]'
                                   : 'border-[#F0EDE6]/[0.2] text-[#9B9991]'
                               }`}
@@ -892,6 +1108,8 @@ export const LogSessionView: React.FC<LogSessionViewProps> = ({
                             >
                               {isSelected ? (
                                 <Check className="h-4 w-4" strokeWidth={2.6} />
+                              ) : isActiveInPanel ? (
+                                <ListChecks className="h-4 w-4" />
                               ) : (
                                 <Plus className="h-4 w-4" />
                               )}
@@ -910,18 +1128,22 @@ export const LogSessionView: React.FC<LogSessionViewProps> = ({
           {relogSuggestions.length > 0 && (
             <div className="space-y-3">
               <h3 className="type-condensed text-xs font-semibold text-[#9B9991]">
-                Quick re-log from your diary
+                Quick resume or re-log from your diary
               </h3>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
                 {relogSuggestions.map((item) => {
                   const isSelected = selectedIds.has(item.album.musicbrainzReleaseGroupId);
+                  const isActiveInPanel =
+                    activeTrackAlbum?.musicbrainzReleaseGroupId ===
+                    item.album.musicbrainzReleaseGroupId;
+                  const p = item.progress;
                   return (
                     <button
                       key={item.album.musicbrainzReleaseGroupId}
                       type="button"
-                      onClick={() => toggleAlbum(toAlbumInput(item.album))}
+                      onClick={() => openTrackSelector(toAlbumInput(item.album))}
                       className={`group border p-2 text-left transition-colors ${
-                        isSelected
+                        isActiveInPanel || isSelected
                           ? 'border-[#C9F23D] bg-[#C9F23D]/[0.08]'
                           : 'border-[#F0EDE6]/[0.1] bg-[#121210] hover:border-[#F0EDE6]/35'
                       }`}
@@ -942,6 +1164,12 @@ export const LogSessionView: React.FC<LogSessionViewProps> = ({
                       <p className="truncate text-[11px] text-[#9B9991]">
                         {item.album.artistName}
                       </p>
+                      {p?.status === 'in_progress' && (
+                        <p className="mt-0.5 font-mono text-[10px] text-[#C9F23D] tabular-nums">
+                          {p.completedCount}
+                          {p.totalTracks !== null ? `/${p.totalTracks}` : ' trk'} · Resume
+                        </p>
+                      )}
                     </button>
                   );
                 })}

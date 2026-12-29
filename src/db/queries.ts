@@ -1,8 +1,25 @@
-import { and, asc, desc, eq, gt, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, notInArray } from 'drizzle-orm';
 import { db } from './index.ts';
-import { albumSearchCache, albums, gymSessions, listeningLogs, profiles } from './schema.ts';
-import type { AlbumInput, AlbumRecord, GymSessionRecord, ListeningLogRecord, MusicBrainzSearchResult, ProfileRecord } from '../types.ts';
+import {
+  albumSearchCache,
+  albums,
+  gymSessions,
+  listeningLogs,
+  profiles,
+  trackCompletions,
+} from './schema.ts';
+import type {
+  AlbumInput,
+  AlbumRecord,
+  GymSessionRecord,
+  ListeningLogRecord,
+  MusicBrainzSearchResult,
+  ProfileRecord,
+  TrackCompletionInput,
+  TrackCompletionRecord,
+} from '../types.ts';
 import { buildCoverArtUrl, isCustomArtworkDataUrl, isMusicBrainzUuid, upgradeCoverArtUrl } from '../lib/artwork.ts';
+import { deduplicateTrackCompletions, isValidTrackKey, makeTrackKey } from '../lib/progress.ts';
 
 function toIsoString(val: Date | string | null | undefined): string {
   if (!val) return new Date().toISOString();
@@ -96,28 +113,65 @@ export async function updateProfileDisplayName(
   }
 }
 
+function mapTrackCompletion(
+  row: typeof trackCompletions.$inferSelect,
+): TrackCompletionRecord {
+  return {
+    id: row.id,
+    profileId: row.profileId,
+    gymSessionId: row.gymSessionId,
+    albumId: row.albumId,
+    trackKey: row.trackKey,
+    providerTrackId: row.providerTrackId ?? null,
+    discNumber: row.discNumber,
+    trackNumber: row.trackNumber,
+    trackTitle: row.trackTitle,
+    durationMs: row.durationMs ?? null,
+    createdAt: toIsoString(row.createdAt),
+  };
+}
+
 async function hydrateSessions(sessionRows: Array<typeof gymSessions.$inferSelect>): Promise<GymSessionRecord[]> {
   if (sessionRows.length === 0) return [];
 
   const sessionIds = sessionRows.map((s) => s.id);
-  const logRows = await db
-    .select({
-      log: listeningLogs,
-      album: albums,
-    })
-    .from(listeningLogs)
-    .innerJoin(albums, eq(listeningLogs.albumId, albums.id))
-    .where(inArray(listeningLogs.gymSessionId, sessionIds))
-    .orderBy(asc(listeningLogs.sortOrder), asc(listeningLogs.id));
+  const [logRows, completionRows] = await Promise.all([
+    db
+      .select({
+        log: listeningLogs,
+        album: albums,
+      })
+      .from(listeningLogs)
+      .innerJoin(albums, eq(listeningLogs.albumId, albums.id))
+      .where(inArray(listeningLogs.gymSessionId, sessionIds))
+      .orderBy(asc(listeningLogs.sortOrder), asc(listeningLogs.id)),
+    db
+      .select()
+      .from(trackCompletions)
+      .where(inArray(trackCompletions.gymSessionId, sessionIds))
+      .orderBy(asc(trackCompletions.discNumber), asc(trackCompletions.trackNumber), asc(trackCompletions.id)),
+  ]);
+
+  const completionsBySessionAlbum = new Map<string, TrackCompletionRecord[]>();
+  for (const row of completionRows) {
+    const key = `${row.gymSessionId}:${row.albumId}`;
+    const list = completionsBySessionAlbum.get(key) ?? [];
+    list.push(mapTrackCompletion(row));
+    completionsBySessionAlbum.set(key, list);
+  }
 
   const logsBySession = new Map<number, ListeningLogRecord[]>();
   for (const row of logRows) {
     const list = logsBySession.get(row.log.gymSessionId) ?? [];
+    const compKey = `${row.log.gymSessionId}:${row.log.albumId}`;
     list.push({
       id: row.log.id,
       gymSessionId: row.log.gymSessionId,
       albumId: row.log.albumId,
       sortOrder: row.log.sortOrder,
+      isPartial: row.log.isPartial,
+      totalTracksSnapshot: row.log.totalTracksSnapshot ?? null,
+      trackCompletions: completionsBySessionAlbum.get(compKey) ?? [],
       createdAt: toIsoString(row.log.createdAt),
       album: mapAlbum(row.album),
     });
@@ -271,21 +325,122 @@ export async function upsertGymSession(
         })
         .returning();
 
+      // Snapshot existing partial metadata so saving a session does not wipe track progress
+      const existingLogs = await tx
+        .select()
+        .from(listeningLogs)
+        .where(eq(listeningLogs.gymSessionId, session.id));
+      const existingLogByAlbumId = new Map<number, typeof listeningLogs.$inferSelect>();
+      for (const row of existingLogs) {
+        existingLogByAlbumId.set(row.albumId, row);
+      }
+
       // Replace listening logs atomically
       await tx.delete(listeningLogs).where(eq(listeningLogs.gymSessionId, session.id));
 
+      const retainedAlbumIds: number[] = [];
+
       for (let i = 0; i < dedupedAlbums.length; i++) {
-        const albumRow = await upsertAlbumInTx(tx, dedupedAlbums[i]);
+        const input = dedupedAlbums[i];
+        const albumRow = await upsertAlbumInTx(tx, input);
+        retainedAlbumIds.push(albumRow.id);
+
+        const prevLog = existingLogByAlbumId.get(albumRow.id);
+        const hasExplicitPartial = typeof input.isPartial === 'boolean';
+        const hasExplicitTracks = Array.isArray(input.trackCompletions);
+
+        const isPartial = hasExplicitPartial ? Boolean(input.isPartial) : (prevLog?.isPartial ?? false);
+        const totalTracksSnapshot =
+          typeof input.totalTracksSnapshot === 'number' && input.totalTracksSnapshot > 0
+            ? input.totalTracksSnapshot
+            : input.totalTracksSnapshot === null
+              ? null
+              : (prevLog?.totalTracksSnapshot ?? albumRow.trackCount ?? null);
+
         await tx
           .insert(listeningLogs)
           .values({
             gymSessionId: session.id,
             albumId: albumRow.id,
             sortOrder: i,
+            isPartial,
+            totalTracksSnapshot,
           })
           .onConflictDoNothing({
             target: [listeningLogs.gymSessionId, listeningLogs.albumId],
           });
+
+        if (hasExplicitTracks) {
+          await tx
+            .delete(trackCompletions)
+            .where(
+              and(
+                eq(trackCompletions.profileId, profileId),
+                eq(trackCompletions.gymSessionId, session.id),
+                eq(trackCompletions.albumId, albumRow.id),
+              ),
+            );
+
+          const dedupedTracks = deduplicateTrackCompletions(
+            (input.trackCompletions ?? []).map((t) => ({
+              ...t,
+              trackKey: isValidTrackKey(t.trackKey)
+                ? t.trackKey.trim()
+                : makeTrackKey(t.discNumber, t.trackNumber),
+            })),
+          );
+
+          if (dedupedTracks.length > 0) {
+            await tx
+              .insert(trackCompletions)
+              .values(
+                dedupedTracks.map((t) => ({
+                  profileId,
+                  gymSessionId: session.id,
+                  albumId: albumRow.id,
+                  trackKey: t.trackKey,
+                  providerTrackId: t.providerTrackId ?? null,
+                  discNumber: t.discNumber,
+                  trackNumber: t.trackNumber,
+                  trackTitle: t.trackTitle.trim() || `Track ${t.trackNumber}`,
+                  durationMs:
+                    typeof t.durationMs === 'number' && t.durationMs > 0
+                      ? Math.round(t.durationMs)
+                      : null,
+                })),
+              )
+              .onConflictDoNothing({
+                target: [
+                  trackCompletions.profileId,
+                  trackCompletions.gymSessionId,
+                  trackCompletions.albumId,
+                  trackCompletions.trackKey,
+                ],
+              });
+          }
+        }
+      }
+
+      // Remove track completions only for albums removed from this session date
+      if (retainedAlbumIds.length === 0) {
+        await tx
+          .delete(trackCompletions)
+          .where(
+            and(
+              eq(trackCompletions.profileId, profileId),
+              eq(trackCompletions.gymSessionId, session.id),
+            ),
+          );
+      } else {
+        await tx
+          .delete(trackCompletions)
+          .where(
+            and(
+              eq(trackCompletions.profileId, profileId),
+              eq(trackCompletions.gymSessionId, session.id),
+              notInArray(trackCompletions.albumId, retainedAlbumIds),
+            ),
+          );
       }
 
       return session.id;
@@ -300,6 +455,150 @@ export async function upsertGymSession(
     return hydrated[0];
   } catch (error) {
     throw sanitizeDbError('upsertGymSession', error);
+  }
+}
+
+export async function savePartialAlbumProgress(
+  profileId: number,
+  sessionDate: string,
+  albumInput: AlbumInput,
+  payload: {
+    isPartial: boolean;
+    totalTracksSnapshot?: number | null;
+    tracks: TrackCompletionInput[];
+  },
+): Promise<GymSessionRecord> {
+  try {
+    const dedupedTracks = deduplicateTrackCompletions(
+      payload.tracks.map((t) => ({
+        ...t,
+        trackKey: isValidTrackKey(t.trackKey)
+          ? t.trackKey.trim()
+          : makeTrackKey(t.discNumber, t.trackNumber),
+      })),
+    );
+
+    const sessionId = await db.transaction(async (tx) => {
+      const [session] = await tx
+        .insert(gymSessions)
+        .values({ profileId, sessionDate })
+        .onConflictDoUpdate({
+          target: [gymSessions.profileId, gymSessions.sessionDate],
+          set: { updatedAt: new Date() },
+        })
+        .returning();
+
+      const albumRow = await upsertAlbumInTx(tx, {
+        ...albumInput,
+        trackCount:
+          albumInput.trackCount ??
+          (typeof payload.totalTracksSnapshot === 'number' && payload.totalTracksSnapshot > 0
+            ? payload.totalTracksSnapshot
+            : null),
+      });
+
+      // Always clear prior completions for this exact (profile, session, album) so edits replace cleanly
+      await tx
+        .delete(trackCompletions)
+        .where(
+          and(
+            eq(trackCompletions.profileId, profileId),
+            eq(trackCompletions.gymSessionId, session.id),
+            eq(trackCompletions.albumId, albumRow.id),
+          ),
+        );
+
+      // Clearing all tracks on a partial session removes this album's log from that date without touching other albums
+      if (payload.isPartial && dedupedTracks.length === 0) {
+        await tx
+          .delete(listeningLogs)
+          .where(
+            and(
+              eq(listeningLogs.gymSessionId, session.id),
+              eq(listeningLogs.albumId, albumRow.id),
+            ),
+          );
+        return session.id;
+      }
+
+      const existingLogs = await tx
+        .select({
+          albumId: listeningLogs.albumId,
+          sortOrder: listeningLogs.sortOrder,
+        })
+        .from(listeningLogs)
+        .where(eq(listeningLogs.gymSessionId, session.id));
+
+      const existingForAlbum = existingLogs.find((l) => l.albumId === albumRow.id);
+      const nextOrder = existingForAlbum
+        ? existingForAlbum.sortOrder
+        : existingLogs.length > 0
+          ? Math.max(...existingLogs.map((l) => l.sortOrder)) + 1
+          : 0;
+
+      const snapshotCount =
+        typeof payload.totalTracksSnapshot === 'number' && payload.totalTracksSnapshot > 0
+          ? payload.totalTracksSnapshot
+          : albumRow.trackCount ?? null;
+
+      await tx
+        .insert(listeningLogs)
+        .values({
+          gymSessionId: session.id,
+          albumId: albumRow.id,
+          sortOrder: nextOrder,
+          isPartial: payload.isPartial,
+          totalTracksSnapshot: snapshotCount,
+        })
+        .onConflictDoUpdate({
+          target: [listeningLogs.gymSessionId, listeningLogs.albumId],
+          set: {
+            isPartial: payload.isPartial,
+            totalTracksSnapshot: snapshotCount,
+          },
+        });
+
+      if (dedupedTracks.length > 0) {
+        await tx
+          .insert(trackCompletions)
+          .values(
+            dedupedTracks.map((t) => ({
+              profileId,
+              gymSessionId: session.id,
+              albumId: albumRow.id,
+              trackKey: t.trackKey,
+              providerTrackId: t.providerTrackId ?? null,
+              discNumber: t.discNumber,
+              trackNumber: t.trackNumber,
+              trackTitle: t.trackTitle.trim() || `Track ${t.trackNumber}`,
+              durationMs:
+                typeof t.durationMs === 'number' && t.durationMs > 0
+                  ? Math.round(t.durationMs)
+                  : null,
+            })),
+          )
+          .onConflictDoNothing({
+            target: [
+              trackCompletions.profileId,
+              trackCompletions.gymSessionId,
+              trackCompletions.albumId,
+              trackCompletions.trackKey,
+            ],
+          });
+      }
+
+      return session.id;
+    });
+
+    const sessionRows = await db
+      .select()
+      .from(gymSessions)
+      .where(eq(gymSessions.id, sessionId))
+      .limit(1);
+    const hydrated = await hydrateSessions(sessionRows);
+    return hydrated[0];
+  } catch (error) {
+    throw sanitizeDbError('savePartialAlbumProgress', error);
   }
 }
 
@@ -371,6 +670,15 @@ export async function removeAlbumFromSession(
 
     await db.transaction(async (tx) => {
       await tx
+        .delete(trackCompletions)
+        .where(
+          and(
+            eq(trackCompletions.profileId, profileId),
+            eq(trackCompletions.gymSessionId, session.id),
+            eq(trackCompletions.albumId, albumId),
+          ),
+        );
+      await tx
         .delete(listeningLogs)
         .where(and(eq(listeningLogs.gymSessionId, session.id), eq(listeningLogs.albumId, albumId)));
       await tx
@@ -400,21 +708,60 @@ export async function deleteGymSession(profileId: number, sessionDate: string): 
 export async function getAlbumDetailForProfile(
   profileId: number,
   albumId: number,
-): Promise<{ album: AlbumRecord; dates: string[] } | null> {
+): Promise<{
+  album: AlbumRecord;
+  dates: string[];
+  sessions: Array<{
+    sessionDate: string;
+    isPartial: boolean;
+    totalTracksSnapshot: number | null;
+    trackCompletions: TrackCompletionRecord[];
+  }>;
+} | null> {
   try {
     const albumRows = await db.select().from(albums).where(eq(albums.id, albumId)).limit(1);
     if (!albumRows[0]) return null;
 
     const historyRows = await db
-      .select({ sessionDate: gymSessions.sessionDate })
+      .select({
+        gymSessionId: gymSessions.id,
+        sessionDate: gymSessions.sessionDate,
+        isPartial: listeningLogs.isPartial,
+        totalTracksSnapshot: listeningLogs.totalTracksSnapshot,
+      })
       .from(listeningLogs)
       .innerJoin(gymSessions, eq(listeningLogs.gymSessionId, gymSessions.id))
       .where(and(eq(gymSessions.profileId, profileId), eq(listeningLogs.albumId, albumId)))
       .orderBy(desc(gymSessions.sessionDate));
 
+    const completionRows = await db
+      .select()
+      .from(trackCompletions)
+      .where(
+        and(eq(trackCompletions.profileId, profileId), eq(trackCompletions.albumId, albumId)),
+      )
+      .orderBy(
+        asc(trackCompletions.discNumber),
+        asc(trackCompletions.trackNumber),
+        asc(trackCompletions.id),
+      );
+
+    const bySessionId = new Map<number, TrackCompletionRecord[]>();
+    for (const row of completionRows) {
+      const list = bySessionId.get(row.gymSessionId) ?? [];
+      list.push(mapTrackCompletion(row));
+      bySessionId.set(row.gymSessionId, list);
+    }
+
     return {
       album: mapAlbum(albumRows[0]),
       dates: historyRows.map((r) => String(r.sessionDate)),
+      sessions: historyRows.map((r) => ({
+        sessionDate: String(r.sessionDate),
+        isPartial: r.isPartial,
+        totalTracksSnapshot: r.totalTracksSnapshot ?? null,
+        trackCompletions: bySessionId.get(r.gymSessionId) ?? [],
+      })),
     };
   } catch (error) {
     throw sanitizeDbError('getAlbumDetailForProfile', error);

@@ -10,6 +10,16 @@ import { buildDiaryAlbums, calculateStats, calculateStreaks } from '../stats.ts'
 import { applyPendingQueue, reduceMutationQueue } from '../offline.ts';
 import { planGuestMigration } from '../migration.ts';
 import {
+  collectCompletedListenEvents,
+  computeAlbumProgress,
+  computeSelectionPreview,
+  deduplicateTrackCompletions,
+  findMatchingDiaryAlbum,
+  formatTrackRangeLabel,
+  makeTrackKey,
+  partitionTrackKeysForSessionDate,
+} from '../progress.ts';
+import {
   formatResolutionLabel,
   getArtworkCandidates,
   isCustomArtworkDataUrl,
@@ -50,10 +60,12 @@ import { friendlyAuthError } from '../authErrors.ts';
 import type { MetadataProvider } from '../../server/providers/types.ts';
 import type {
   AlbumRecord,
+  AlbumTrack,
   GymSessionRecord,
   MetadataProviderName,
   MusicBrainzSearchResult,
   PendingMutation,
+  TrackCompletionRecord,
 } from '../../types.ts';
 
 function makeAlbum(id: number, rgId: string, title: string, artistName: string, year = '2020'): AlbumRecord {
@@ -2073,3 +2085,584 @@ test('Song-to-album lookup resolves tracks to canonical parent albums, handles c
     assert.equal(hasRelevantResult('heartless kaye', heartlessRes.results), true);
   }
 });
+
+test('Partial album listening: multi-day 22-track run preserves dates, transitions to Completed, and handles stats accurately', () => {
+  const rgId = 'itunes:album:1793654348';
+  const album: AlbumRecord = {
+    ...makeAlbum(101, rgId, 'Hurry Up Tomorrow', 'The Weeknd', '2025'),
+    trackCount: 22,
+  };
+  const tracklist: AlbumTrack[] = Array.from({ length: 22 }, (_, i) => ({
+    trackKey: makeTrackKey(1, i + 1),
+    providerTrackId: `itunes:track:${1000 + i + 1}`,
+    discNumber: 1,
+    trackNumber: i + 1,
+    title: `Track ${i + 1}`,
+    durationMs: 210_000,
+  }));
+
+  const makeTracks = (
+    sessionId: number,
+    from: number,
+    to: number,
+  ): TrackCompletionRecord[] =>
+    Array.from({ length: to - from + 1 }, (_, idx) => {
+      const n = from + idx;
+      return {
+        id: sessionId * 100 + n,
+        profileId: 1,
+        gymSessionId: sessionId,
+        albumId: album.id,
+        trackKey: makeTrackKey(1, n),
+        providerTrackId: `itunes:track:${1000 + n}`,
+        discNumber: 1,
+        trackNumber: n,
+        trackTitle: `Track ${n}`,
+        durationMs: 210_000,
+        createdAt: `2025-12-${String(28 + sessionId).padStart(2, '0')}T10:00:00.000Z`,
+      };
+    });
+
+  // Day 1: Dec 29 — Tracks 1-8 (in progress)
+  const day1: GymSessionRecord = {
+    id: 1,
+    profileId: 1,
+    sessionDate: '2025-12-29',
+    createdAt: '2025-12-29T10:00:00.000Z',
+    updatedAt: '2025-12-29T10:00:00.000Z',
+    logs: [
+      {
+        id: 11,
+        gymSessionId: 1,
+        albumId: album.id,
+        sortOrder: 0,
+        isPartial: true,
+        totalTracksSnapshot: 22,
+        trackCompletions: makeTracks(1, 1, 8),
+        createdAt: '2025-12-29T10:00:00.000Z',
+        album,
+      },
+    ],
+  };
+
+  const progAfterDay1 = computeAlbumProgress(rgId, [day1], { knownTrackCount: 22, tracklist });
+  assert.equal(progAfterDay1.status, 'in_progress');
+  assert.equal(progAfterDay1.completedCount, 8);
+  assert.equal(progAfterDay1.remainingCount, 14);
+  assert.equal(progAfterDay1.completedListenCount, 0);
+  assert.equal(progAfterDay1.nextTrack?.trackKey, 'd1:t9');
+  assert.equal(progAfterDay1.trackSessionDateMap['d1:t1'], '2025-12-29');
+  assert.equal(progAfterDay1.trackSessionDateMap['d1:t8'], '2025-12-29');
+  assert.equal(progAfterDay1.sessions[0].trackRangeLabel, 'Tracks 1–8');
+
+  // Unfinished album MUST NOT count as completed album, while attendance & streak DO count
+  const statsDay1 = calculateStats([day1], '2025-12-29');
+  assert.equal(statsDay1.totalGymVisits, 1);
+  assert.equal(statsDay1.musicVisits, 1);
+  assert.equal(statsDay1.currentStreak, 1);
+  assert.equal(statsDay1.totalAlbumLogs, 0);
+  assert.equal(statsDay1.uniqueAlbums, 0);
+  assert.equal(statsDay1.inProgressAlbumsCount, 1);
+  assert.equal(statsDay1.totalTracksLogged, 8);
+
+  // Day 2: Dec 30 — Tracks 9-15 (still in progress)
+  const day2: GymSessionRecord = {
+    id: 2,
+    profileId: 1,
+    sessionDate: '2025-12-30',
+    createdAt: '2025-12-30T10:00:00.000Z',
+    updatedAt: '2025-12-30T10:00:00.000Z',
+    logs: [
+      {
+        id: 12,
+        gymSessionId: 2,
+        albumId: album.id,
+        sortOrder: 0,
+        isPartial: true,
+        totalTracksSnapshot: 22,
+        trackCompletions: makeTracks(2, 9, 15),
+        createdAt: '2025-12-30T10:00:00.000Z',
+        album,
+      },
+    ],
+  };
+
+  const progAfterDay2 = computeAlbumProgress(rgId, [day1, day2], { knownTrackCount: 22, tracklist });
+  assert.equal(progAfterDay2.status, 'in_progress');
+  assert.equal(progAfterDay2.completedCount, 15);
+  assert.equal(progAfterDay2.remainingCount, 7);
+  assert.equal(progAfterDay2.nextTrack?.trackKey, 'd1:t16');
+  assert.equal(progAfterDay2.trackSessionDateMap['d1:t9'], '2025-12-30');
+
+  // Day 3: Dec 31 — Tracks 16-22 (completes the album!)
+  const day3: GymSessionRecord = {
+    id: 3,
+    profileId: 1,
+    sessionDate: '2025-12-31',
+    createdAt: '2025-12-31T10:00:00.000Z',
+    updatedAt: '2025-12-31T10:00:00.000Z',
+    logs: [
+      {
+        id: 13,
+        gymSessionId: 3,
+        albumId: album.id,
+        sortOrder: 0,
+        isPartial: true,
+        totalTracksSnapshot: 22,
+        trackCompletions: makeTracks(3, 16, 22),
+        createdAt: '2025-12-31T10:00:00.000Z',
+        album,
+      },
+    ],
+  };
+
+  const progDone = computeAlbumProgress(rgId, [day1, day2, day3], {
+    knownTrackCount: 22,
+    tracklist,
+  });
+  assert.equal(progDone.status, 'completed');
+  assert.equal(progDone.completedCount, 22);
+  assert.equal(progDone.remainingCount, 0);
+  assert.equal(progDone.completedListenCount, 1);
+  assert.equal(progDone.sessions[0].sessionDate, '2025-12-31');
+  assert.equal(progDone.sessions[0].completedRunOnDate, true);
+  assert.equal(progDone.sessions[0].trackRangeLabel, 'Tracks 16–22');
+  assert.equal(progDone.sessions[1].trackRangeLabel, 'Tracks 9–15');
+  assert.equal(progDone.sessions[2].trackRangeLabel, 'Tracks 1–8');
+
+  // A 3-day listen counts as 1 completed album listen on 2025-12-31, 3 gym visits, 3-day streak
+  const completedEvents = collectCompletedListenEvents([day1, day2, day3]);
+  assert.equal(completedEvents.length, 1);
+  assert.equal(completedEvents[0].sessionDate, '2025-12-31');
+  assert.equal(completedEvents[0].wasPartialRun, true);
+
+  const statsDone = calculateStats([day1, day2, day3], '2025-12-31');
+  assert.equal(statsDone.totalGymVisits, 3);
+  assert.equal(statsDone.currentStreak, 3);
+  assert.equal(statsDone.totalAlbumLogs, 1);
+  assert.equal(statsDone.uniqueAlbums, 1);
+  assert.equal(statsDone.inProgressAlbumsCount, 0);
+  assert.equal(statsDone.totalTracksLogged, 22);
+
+  // Starting a brand-new legacy full-album log alongside it preserves both cleanly
+  const legacyFull = makeSession(4, '2026-01-05', [makeAlbum(102, 'legacy-rg', 'Thriller', 'Michael Jackson', '1982')]);
+  const diary = buildDiaryAlbums([day1, day2, day3, legacyFull]);
+  assert.equal(diary.length, 2);
+  assert.equal(diary.find((d) => d.album.musicbrainzReleaseGroupId === rgId)?.logCount, 1);
+  assert.equal(diary.find((d) => d.album.musicbrainzReleaseGroupId === 'legacy-rg')?.logCount, 1);
+});
+
+test('Multi-disc track keys prevent duplicate title collisions and deduplicate cleanly', () => {
+  const deduped = deduplicateTrackCompletions([
+    { trackKey: makeTrackKey(1, 1), discNumber: 1, trackNumber: 1, trackTitle: 'Intro' },
+    { trackKey: makeTrackKey(2, 1), discNumber: 2, trackNumber: 1, trackTitle: 'Intro' },
+    { trackKey: makeTrackKey(1, 1), discNumber: 1, trackNumber: 1, trackTitle: 'Intro' },
+    { trackKey: makeTrackKey(2, 2), discNumber: 2, trackNumber: 2, trackTitle: 'Outro' },
+  ]);
+  assert.equal(deduped.length, 3);
+  assert.deepEqual(
+    deduped.map((t) => t.trackKey),
+    ['d1:t1', 'd2:t1', 'd2:t2'],
+  );
+  assert.equal(formatTrackRangeLabel(deduped), 'D1 1 · D2 1–2');
+});
+
+test('Offline queue compacts save_partial_progress, applies optimistically, and preserves other albums on the date', () => {
+  const otherAlbum = makeAlbum(1, 'other-rg', 'Blonde', 'Frank Ocean', '2016');
+  const partialAlbum = makeAlbum(2, 'hut-rg', 'Hurry Up Tomorrow', 'The Weeknd', '2025');
+  const baseSessions: GymSessionRecord[] = [makeSession(10, '2025-12-29', [otherAlbum])];
+
+  const m1: PendingMutation = {
+    id: 'm1',
+    type: 'save_partial_progress',
+    sessionDate: '2025-12-29',
+    createdAt: '2025-12-29T10:00:00.000Z',
+    payload: {
+      album: {
+        musicbrainzReleaseGroupId: partialAlbum.musicbrainzReleaseGroupId,
+        title: partialAlbum.title,
+        artistName: partialAlbum.artistName,
+        trackCount: 22,
+      },
+      isPartial: true,
+      totalTracksSnapshot: 22,
+      tracks: [
+        { trackKey: 'd1:t1', discNumber: 1, trackNumber: 1, trackTitle: 'Track 1' },
+      ],
+    },
+  };
+  const m2: PendingMutation = {
+    ...m1,
+    id: 'm2',
+    createdAt: '2025-12-29T10:05:00.000Z',
+    payload: {
+      ...m1.payload,
+      tracks: [
+        { trackKey: 'd1:t1', discNumber: 1, trackNumber: 1, trackTitle: 'Track 1' },
+        { trackKey: 'd1:t1', discNumber: 1, trackNumber: 1, trackTitle: 'Track 1' }, // duplicate
+        { trackKey: 'd1:t2', discNumber: 1, trackNumber: 2, trackTitle: 'Track 2' },
+      ],
+    },
+  };
+
+  let queue = reduceMutationQueue([], m1);
+  queue = reduceMutationQueue(queue, m2);
+  assert.equal(queue.length, 1);
+  assert.equal(queue[0].id, 'm2');
+
+  const optimistic = applyPendingQueue(baseSessions, queue);
+  assert.equal(optimistic.length, 1);
+  assert.equal(optimistic[0].pendingSync, true);
+  assert.equal(optimistic[0].logs.length, 2);
+  const hutLog = optimistic[0].logs.find((l) => l.album.musicbrainzReleaseGroupId === 'hut-rg');
+  assert.ok(hutLog);
+  assert.equal(hutLog.isPartial, true);
+  assert.equal(hutLog.trackCompletions?.length, 2);
+
+  // Removing the album drops its queued partial mutation cleanly
+  const afterRemove = reduceMutationQueue(queue, {
+    id: 'm3',
+    type: 'remove_album',
+    sessionDate: '2025-12-29',
+    createdAt: '2025-12-29T10:10:00.000Z',
+    payload: { albumId: -1, musicbrainzReleaseGroupId: 'hut-rg' },
+  });
+  assert.equal(afterRemove.length, 0);
+});
+
+test('Guest migration merges partial track completions by trackKey union and preserves full-album logs', () => {
+  const album: AlbumRecord = {
+    ...makeAlbum(10, 'hut-rg', 'Hurry Up Tomorrow', 'The Weeknd', '2025'),
+    trackCount: 22,
+  };
+  const guestSessions: GymSessionRecord[] = [
+    {
+      id: -1,
+      profileId: 0,
+      sessionDate: '2025-12-29',
+      createdAt: '2025-12-29T10:00:00.000Z',
+      updatedAt: '2025-12-29T10:00:00.000Z',
+      logs: [
+        {
+          id: -11,
+          gymSessionId: -1,
+          albumId: album.id,
+          sortOrder: 0,
+          isPartial: true,
+          totalTracksSnapshot: 22,
+          trackCompletions: [
+            {
+              id: -101,
+              profileId: 0,
+              gymSessionId: -1,
+              albumId: album.id,
+              trackKey: 'd1:t2',
+              discNumber: 1,
+              trackNumber: 2,
+              trackTitle: 'Track 2',
+              createdAt: '2025-12-29T10:00:00.000Z',
+            },
+            {
+              id: -102,
+              profileId: 0,
+              gymSessionId: -1,
+              albumId: album.id,
+              trackKey: 'd1:t3',
+              discNumber: 1,
+              trackNumber: 3,
+              trackTitle: 'Track 3',
+              createdAt: '2025-12-29T10:00:00.000Z',
+            },
+          ],
+          createdAt: '2025-12-29T10:00:00.000Z',
+          album,
+        },
+      ],
+    },
+  ];
+  const cloudSessions: GymSessionRecord[] = [
+    {
+      id: 1,
+      profileId: 1,
+      sessionDate: '2025-12-29',
+      createdAt: '2025-12-29T09:00:00.000Z',
+      updatedAt: '2025-12-29T09:00:00.000Z',
+      logs: [
+        {
+          id: 11,
+          gymSessionId: 1,
+          albumId: album.id,
+          sortOrder: 0,
+          isPartial: true,
+          totalTracksSnapshot: 22,
+          trackCompletions: [
+            {
+              id: 101,
+              profileId: 1,
+              gymSessionId: 1,
+              albumId: album.id,
+              trackKey: 'd1:t1',
+              discNumber: 1,
+              trackNumber: 1,
+              trackTitle: 'Track 1',
+              createdAt: '2025-12-29T09:00:00.000Z',
+            },
+            {
+              id: 102,
+              profileId: 1,
+              gymSessionId: 1,
+              albumId: album.id,
+              trackKey: 'd1:t2',
+              discNumber: 1,
+              trackNumber: 2,
+              trackTitle: 'Track 2',
+              createdAt: '2025-12-29T09:00:00.000Z',
+            },
+          ],
+          createdAt: '2025-12-29T09:00:00.000Z',
+          album,
+        },
+      ],
+    },
+  ];
+
+  const plan = planGuestMigration(guestSessions, cloudSessions);
+  assert.equal(plan.mergedDatesCount, 1);
+  assert.equal(plan.skippedIdenticalCount, 0);
+  const mergedTracks = plan.actions[0].albums[0].trackCompletions ?? [];
+  assert.deepEqual(
+    mergedTracks.map((t) => t.trackKey),
+    ['d1:t1', 'd1:t2', 'd1:t3'],
+  );
+
+  // Cloud full-album log MUST NOT be downgraded by a guest partial log on the same date
+  const fullCloudSessions = [makeSession(2, '2025-12-29', [album])];
+  const fullPlan = planGuestMigration(guestSessions, fullCloudSessions);
+  assert.equal(fullPlan.skippedIdenticalCount, 1);
+  assert.equal(Boolean(fullPlan.actions[0].albums[0].isPartial), false);
+});
+
+test('findMatchingDiaryAlbum matches exact ID and cross-provider normalized title+artist without merging distinct editions', () => {
+  const mbAlbum: AlbumRecord = {
+    ...makeAlbum(1, '11111111-1111-4111-8111-111111111111', 'Hurry Up Tomorrow', 'The Weeknd', '2025'),
+    trackCount: 22,
+  };
+  const deluxeAlbum: AlbumRecord = {
+    ...makeAlbum(2, 'itunes:album:999', 'Discovery (Deluxe Edition)', 'Daft Punk', '2001'),
+    trackCount: 14,
+  };
+  const diary = buildDiaryAlbums([
+    makeSession(1, '2025-12-29', [mbAlbum]),
+    makeSession(2, '2025-12-28', [deluxeAlbum]),
+  ]);
+
+  // Exact ID match
+  const exact = findMatchingDiaryAlbum(
+    {
+      musicbrainzReleaseGroupId: mbAlbum.musicbrainzReleaseGroupId,
+      title: 'Hurry Up Tomorrow',
+      artistName: 'The Weeknd',
+    },
+    diary,
+  );
+  assert.equal(exact?.album.musicbrainzReleaseGroupId, mbAlbum.musicbrainzReleaseGroupId);
+
+  // Cross-provider match (iTunes search result matching logged MusicBrainz album)
+  const crossProvider = findMatchingDiaryAlbum(
+    {
+      musicbrainzReleaseGroupId: 'itunes:album:1789999999',
+      title: 'Hurry Up Tomorrow',
+      artistName: 'The Weeknd',
+    },
+    diary,
+  );
+  assert.equal(crossProvider?.album.musicbrainzReleaseGroupId, mbAlbum.musicbrainzReleaseGroupId);
+
+  // Distinct edition must NOT falsely merge onto deluxe edition
+  const distinctEdition = findMatchingDiaryAlbum(
+    {
+      musicbrainzReleaseGroupId: 'itunes:album:123',
+      title: 'Discovery',
+      artistName: 'Daft Punk',
+    },
+    diary,
+  );
+  assert.equal(distinctEdition, null);
+});
+
+test('Search-time track selection restores previously completed tracks, prevents duplicates, and computes completion preview', () => {
+  const album: AlbumRecord = {
+    ...makeAlbum(10, 'itunes:album:1789', 'Hurry Up Tomorrow', 'The Weeknd', '2025'),
+    trackCount: 22,
+  };
+  const makePartialTracks = (from: number, to: number, date: string, sessionId: number) =>
+    Array.from({ length: to - from + 1 }, (_, i) => {
+      const n = from + i;
+      return {
+        id: sessionId * 100 + n,
+        profileId: 1,
+        gymSessionId: sessionId,
+        albumId: album.id,
+        trackKey: makeTrackKey(1, n),
+        providerTrackId: `itunes:track:${n}`,
+        discNumber: 1,
+        trackNumber: n,
+        trackTitle: `Track ${n}`,
+        durationMs: 180_000,
+        createdAt: `${date}T10:00:00.000Z`,
+      };
+    });
+
+  // Day 1 (Dec 29): logged tracks 1-8 directly from search
+  const day1Session: GymSessionRecord = {
+    id: 1,
+    profileId: 1,
+    sessionDate: '2025-12-29',
+    createdAt: '2025-12-29T10:00:00.000Z',
+    updatedAt: '2025-12-29T10:00:00.000Z',
+    logs: [
+      {
+        id: 11,
+        gymSessionId: 1,
+        albumId: album.id,
+        sortOrder: 0,
+        isPartial: true,
+        totalTracksSnapshot: 22,
+        trackCompletions: makePartialTracks(1, 8, '2025-12-29', 1),
+        createdAt: '2025-12-29T10:00:00.000Z',
+        album,
+      },
+    ],
+  };
+
+  const progressAfterDay1 = computeAlbumProgress(album.musicbrainzReleaseGroupId, [day1Session], {
+    knownTrackCount: 22,
+  });
+  assert.equal(progressAfterDay1.status, 'in_progress');
+  assert.equal(progressAfterDay1.completedCount, 8);
+
+  // Day 2 (Dec 30): user searches the same album again -> tracks 1-8 must be locked with date Dec 29
+  const day2Partition = partitionTrackKeysForSessionDate(
+    progressAfterDay1,
+    '2025-12-30',
+    [day1Session],
+    album.musicbrainzReleaseGroupId,
+  );
+  assert.equal(day2Partition.hasActivePartialRun, true);
+  assert.equal(day2Partition.previousTrackKeys.size, 8);
+  assert.equal(day2Partition.previousTrackDateMap['d1:t1'], '2025-12-29');
+  assert.equal(day2Partition.previousTrackDateMap['d1:t8'], '2025-12-29');
+  assert.equal(day2Partition.previousTrackDateMap['d1:t9'], undefined);
+  assert.equal(day2Partition.currentDateTrackKeys.size, 0);
+
+  // Empty new selection on Day 2 reports 0 new tracks (prevents empty submission)
+  const emptyPreview = computeSelectionPreview({
+    previousKeys: day2Partition.previousTrackKeys,
+    selectedKeys: new Set(['d1:t1', 'd1:t2']), // even if locked keys slipped in, never double-count
+    totalTracks: 22,
+  });
+  assert.equal(emptyPreview.previousCount, 8);
+  assert.equal(emptyPreview.selectedNewCount, 0);
+  assert.equal(emptyPreview.projectedCompleted, 8);
+  assert.equal(emptyPreview.willCompleteAlbum, false);
+
+  // Selecting remaining tracks 9-22 on Day 2 predicts completion
+  const completeKeys = new Set(Array.from({ length: 14 }, (_, i) => makeTrackKey(1, 9 + i)));
+  const day2Preview = computeSelectionPreview({
+    previousKeys: day2Partition.previousTrackKeys,
+    selectedKeys: completeKeys,
+    totalTracks: 22,
+  });
+  assert.equal(day2Preview.previousCount, 8);
+  assert.equal(day2Preview.selectedNewCount, 14);
+  assert.equal(day2Preview.projectedCompleted, 22);
+  assert.equal(day2Preview.remainingAfter, 0);
+  assert.equal(day2Preview.willCompleteAlbum, true);
+
+  // Editing Day 1 itself shows Day 1 tracks as editable, NOT locked
+  const editDay1Partition = partitionTrackKeysForSessionDate(
+    progressAfterDay1,
+    '2025-12-29',
+    [day1Session],
+    album.musicbrainzReleaseGroupId,
+  );
+  assert.equal(editDay1Partition.previousTrackKeys.size, 0);
+  assert.equal(editDay1Partition.currentDateTrackKeys.size, 8);
+
+  // Save Day 2 (9-22) -> album transitions to Completed (1 listen)
+  const day2Session: GymSessionRecord = {
+    id: 2,
+    profileId: 1,
+    sessionDate: '2025-12-30',
+    createdAt: '2025-12-30T10:00:00.000Z',
+    updatedAt: '2025-12-30T10:00:00.000Z',
+    logs: [
+      {
+        id: 21,
+        gymSessionId: 2,
+        albumId: album.id,
+        sortOrder: 0,
+        isPartial: true,
+        totalTracksSnapshot: 22,
+        trackCompletions: makePartialTracks(9, 22, '2025-12-30', 2),
+        createdAt: '2025-12-30T10:00:00.000Z',
+        album,
+      },
+    ],
+  };
+
+  const progressAfterDay2 = computeAlbumProgress(
+    album.musicbrainzReleaseGroupId,
+    [day1Session, day2Session],
+    { knownTrackCount: 22 },
+  );
+  assert.equal(progressAfterDay2.status, 'completed');
+  assert.equal(progressAfterDay2.completedListenCount, 1);
+
+  // Day 3 (Dec 31): searching a completed album allows starting a fresh re-listen without overwriting Dec 29-30
+  const day3Partition = partitionTrackKeysForSessionDate(
+    progressAfterDay2,
+    '2025-12-31',
+    [day1Session, day2Session],
+    album.musicbrainzReleaseGroupId,
+  );
+  assert.equal(day3Partition.isCompletedIdle, true);
+  assert.equal(day3Partition.previousTrackKeys.size, 0);
+
+  const day3Session: GymSessionRecord = {
+    id: 3,
+    profileId: 1,
+    sessionDate: '2025-12-31',
+    createdAt: '2025-12-31T10:00:00.000Z',
+    updatedAt: '2025-12-31T10:00:00.000Z',
+    logs: [
+      {
+        id: 31,
+        gymSessionId: 3,
+        albumId: album.id,
+        sortOrder: 0,
+        isPartial: true,
+        totalTracksSnapshot: 22,
+        trackCompletions: makePartialTracks(1, 5, '2025-12-31', 3),
+        createdAt: '2025-12-31T10:00:00.000Z',
+        album,
+      },
+    ],
+  };
+
+  const progressAfterRelistenStart = computeAlbumProgress(
+    album.musicbrainzReleaseGroupId,
+    [day1Session, day2Session, day3Session],
+    { knownTrackCount: 22 },
+  );
+  assert.equal(progressAfterRelistenStart.completedListenCount, 1);
+  assert.equal(progressAfterRelistenStart.status, 'in_progress');
+  assert.equal(progressAfterRelistenStart.completedCount, 5);
+  assert.equal(progressAfterRelistenStart.sessions.length, 3);
+  assert.equal(
+    collectCompletedListenEvents([day1Session, day2Session, day3Session]).length,
+    1,
+  );
+});
+
+

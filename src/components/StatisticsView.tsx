@@ -50,7 +50,8 @@ export const StatisticsView: React.FC<StatisticsViewProps> = ({ stats, onOpenAlb
         </h1>
         <p className="mt-3 max-w-xl text-sm text-[#9B9991]">
           Totals, streaks, and repeat listening calculated directly from your logged visits. None
-          sessions count toward attendance and streaks.
+          and partial sessions count toward gym attendance and streaks; only completed albums count
+          toward album logs.
         </p>
       </header>
 
@@ -156,10 +157,18 @@ export const StatisticsView: React.FC<StatisticsViewProps> = ({ stats, onOpenAlb
           </section>
 
           {/* Listening Habits Ruled Strip */}
-          <section className="grid grid-cols-2 gap-y-6 border-b border-[#F0EDE6]/[0.14] pb-9 sm:grid-cols-3 lg:grid-cols-5">
+          <section className="grid grid-cols-2 gap-y-6 border-b border-[#F0EDE6]/[0.14] pb-9 sm:grid-cols-3 lg:grid-cols-6">
             {[
-              { label: 'Unique albums', value: displayedUniqueAlbums, note: 'Catalogued records' },
+              { label: 'Unique albums', value: displayedUniqueAlbums, note: 'Completed records' },
               { label: 'Unique artists', value: displayedUniqueArtists, note: 'Distinct creators' },
+              {
+                label: 'In progress',
+                value: stats.inProgressAlbumsCount,
+                note:
+                  stats.partialSessionCount > 0
+                    ? `${stats.totalTracksLogged} tracks logged`
+                    : 'No unfinished albums',
+              },
               {
                 label: 'Repeat rate',
                 value: `${stats.repeatStats.repeatRatePercent}%`,

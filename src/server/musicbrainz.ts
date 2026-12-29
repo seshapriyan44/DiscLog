@@ -1,4 +1,4 @@
-import type { MusicBrainzSearchResult } from '../types.ts';
+import type { AlbumTrack, MusicBrainzSearchResult } from '../types.ts';
 import {
   getCachedSearch,
   getStaleCachedSearch,
@@ -6,6 +6,7 @@ import {
   updateAlbumMetadataByRgId,
 } from '../db/queries.ts';
 import { buildCoverArtUrl, upgradeCoverArtUrl } from '../lib/artwork.ts';
+import { makeTrackKey } from '../lib/progress.ts';
 
 const MB_BASE = 'https://musicbrainz.org/ws/2';
 const CAA_BASE = 'https://coverartarchive.org';
@@ -712,3 +713,87 @@ export async function fetchReleaseGroupDetails(releaseGroupId: string): Promise<
     inFlightDetails.delete(releaseGroupId);
   }
 }
+
+interface MbTrackItem {
+  id?: string;
+  position?: number;
+  number?: string;
+  title?: string;
+  length?: number | null;
+  recording?: {
+    id?: string;
+    title?: string;
+    length?: number | null;
+  };
+}
+
+interface MbMediumItem {
+  position?: number;
+  tracks?: MbTrackItem[];
+}
+
+export async function fetchReleaseTracklist(
+  releaseId: string,
+  options?: FetchMusicBrainzOptions,
+): Promise<AlbumTrack[]> {
+  if (!UUID_RE.test(releaseId)) {
+    throw new MusicBrainzError('Invalid MusicBrainz release ID.', {
+      code: 'INVALID_QUERY',
+      httpStatus: 400,
+    });
+  }
+
+  const url = new URL(`${MB_BASE}/release/${encodeURIComponent(releaseId)}`);
+  url.searchParams.set('inc', 'recordings');
+  url.searchParams.set('fmt', 'json');
+
+  const data = await fetchMusicBrainzJson<{ media?: MbMediumItem[] }>(
+    url,
+    `release-tracks(${releaseId})`,
+    options,
+  );
+
+  const tracks: AlbumTrack[] = [];
+  const seenKeys = new Set<string>();
+  const media = Array.isArray(data.media) ? data.media : [];
+
+  for (let mIdx = 0; mIdx < media.length; mIdx++) {
+    const medium = media[mIdx];
+    const discNumber =
+      typeof medium?.position === 'number' && medium.position > 0 ? medium.position : mIdx + 1;
+    const rawTracks = Array.isArray(medium?.tracks) ? medium.tracks : [];
+    for (let tIdx = 0; tIdx < rawTracks.length; tIdx++) {
+      const tr = rawTracks[tIdx];
+      const trackNumber =
+        typeof tr?.position === 'number' && tr.position > 0 ? tr.position : tIdx + 1;
+      const trackKey = makeTrackKey(discNumber, trackNumber);
+      if (seenKeys.has(trackKey)) continue;
+      seenKeys.add(trackKey);
+
+      const title = (tr?.title ?? tr?.recording?.title ?? '').trim() || `Track ${trackNumber}`;
+      const durationMs =
+        typeof tr?.length === 'number' && tr.length > 0
+          ? tr.length
+          : typeof tr?.recording?.length === 'number' && tr.recording.length > 0
+            ? tr.recording.length
+            : null;
+      const rawTrackId = tr?.id ?? tr?.recording?.id ?? null;
+
+      tracks.push({
+        trackKey,
+        providerTrackId: rawTrackId ? `mb:track:${rawTrackId}` : null,
+        discNumber,
+        trackNumber,
+        title,
+        durationMs,
+      });
+    }
+  }
+
+  tracks.sort((a, b) =>
+    a.discNumber !== b.discNumber ? a.discNumber - b.discNumber : a.trackNumber - b.trackNumber,
+  );
+
+  return tracks;
+}
+

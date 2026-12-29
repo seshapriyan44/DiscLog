@@ -1,5 +1,6 @@
 import { relations } from 'drizzle-orm';
 import {
+  boolean,
   date,
   index,
   integer,
@@ -72,12 +73,47 @@ export const listeningLogs = pgTable(
       .notNull()
       .references(() => albums.id, { onDelete: 'restrict' }),
     sortOrder: integer('sort_order').notNull().default(0),
+    isPartial: boolean('is_partial').notNull().default(false),
+    totalTracksSnapshot: integer('total_tracks_snapshot'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
     uniqueIndex('listening_logs_session_album_idx').on(table.gymSessionId, table.albumId),
     index('listening_logs_album_idx').on(table.albumId),
     index('listening_logs_session_idx').on(table.gymSessionId),
+  ],
+);
+
+export const trackCompletions = pgTable(
+  'track_completions',
+  {
+    id: serial('id').primaryKey(),
+    profileId: integer('profile_id')
+      .notNull()
+      .references(() => profiles.id, { onDelete: 'cascade' }),
+    gymSessionId: integer('gym_session_id')
+      .notNull()
+      .references(() => gymSessions.id, { onDelete: 'cascade' }),
+    albumId: integer('album_id')
+      .notNull()
+      .references(() => albums.id, { onDelete: 'restrict' }),
+    trackKey: text('track_key').notNull(),
+    providerTrackId: text('provider_track_id'),
+    discNumber: integer('disc_number').notNull().default(1),
+    trackNumber: integer('track_number').notNull(),
+    trackTitle: text('track_title').notNull(),
+    durationMs: integer('duration_ms'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('track_completions_profile_session_album_key_idx').on(
+      table.profileId,
+      table.gymSessionId,
+      table.albumId,
+      table.trackKey,
+    ),
+    index('track_completions_profile_album_idx').on(table.profileId, table.albumId),
+    index('track_completions_session_idx').on(table.gymSessionId),
   ],
 );
 
@@ -89,6 +125,7 @@ export const albumSearchCache = pgTable('album_search_cache', {
 
 export const profilesRelations = relations(profiles, ({ many }) => ({
   gymSessions: many(gymSessions),
+  trackCompletions: many(trackCompletions),
 }));
 
 export const gymSessionsRelations = relations(gymSessions, ({ one, many }) => ({
@@ -97,6 +134,7 @@ export const gymSessionsRelations = relations(gymSessions, ({ one, many }) => ({
     references: [profiles.id],
   }),
   listeningLogs: many(listeningLogs),
+  trackCompletions: many(trackCompletions),
 }));
 
 export const listeningLogsRelations = relations(listeningLogs, ({ one }) => ({
@@ -110,6 +148,22 @@ export const listeningLogsRelations = relations(listeningLogs, ({ one }) => ({
   }),
 }));
 
+export const trackCompletionsRelations = relations(trackCompletions, ({ one }) => ({
+  profile: one(profiles, {
+    fields: [trackCompletions.profileId],
+    references: [profiles.id],
+  }),
+  gymSession: one(gymSessions, {
+    fields: [trackCompletions.gymSessionId],
+    references: [gymSessions.id],
+  }),
+  album: one(albums, {
+    fields: [trackCompletions.albumId],
+    references: [albums.id],
+  }),
+}));
+
 export const albumsRelations = relations(albums, ({ many }) => ({
   listeningLogs: many(listeningLogs),
+  trackCompletions: many(trackCompletions),
 }));

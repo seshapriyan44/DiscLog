@@ -11,6 +11,7 @@ import {
   getTodayLocalDateStr,
   parseDateParts,
 } from '../lib/date.ts';
+import { collectCompletedListenEvents, formatTrackRangeLabel } from '../lib/progress.ts';
 import { AlbumArtwork } from './AlbumArtwork.tsx';
 import { VinylAlbum, VinylToggleButton } from './VinylAlbum.tsx';
 
@@ -69,18 +70,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
     let visits = 0;
     let musicVisits = 0;
     let noneVisits = 0;
-    let albumLogs = 0;
     for (const s of sessions) {
       if (s.sessionDate.startsWith(mk)) {
         visits += 1;
         if (s.logs.length > 0) {
           musicVisits += 1;
-          albumLogs += s.logs.length;
         } else {
           noneVisits += 1;
         }
       }
     }
+    const albumLogs = collectCompletedListenEvents(sessions).filter((e) =>
+      e.sessionDate.startsWith(mk),
+    ).length;
     return { visits, musicVisits, noneVisits, albumLogs };
   }, [sessions, todayStr]);
 
@@ -322,6 +324,76 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )}
       </section>
 
+      {/* Continue Listening Resume Shelf */}
+      {stats.inProgressAlbums.length > 0 && (
+        <section aria-label="Continue listening">
+          <div className="mb-5 flex items-end justify-between gap-4 border-b border-[#F0EDE6]/[0.12] pb-3.5">
+            <h2 className="type-display text-2xl font-bold text-[#F0EDE6] sm:text-3xl">
+              Continue listening
+            </h2>
+            <span className="font-mono text-xs text-[#C9F23D] tabular-nums">
+              {stats.inProgressAlbums.length} in progress
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {stats.inProgressAlbums.slice(0, 4).map((item) => {
+              const prog = item.progress;
+              const pct = prog?.percentComplete ?? 0;
+              const nextTrackLabel = prog?.nextTrack
+                ? prog.nextTrack.title
+                  ? `Next: ${prog.nextTrack.trackNumber}. ${prog.nextTrack.title}`
+                  : `Next: Track ${prog.nextTrack.trackNumber}`
+                : 'Continue track progress';
+              return (
+                <button
+                  key={item.album.musicbrainzReleaseGroupId}
+                  type="button"
+                  onClick={() => onOpenAlbum(item.album)}
+                  className="group flex items-center gap-4 border border-[#F0EDE6]/[0.14] bg-[#121210] p-3.5 text-left transition-colors hover:border-[#C9F23D]/60"
+                >
+                  <div className="w-16 shrink-0">
+                    <AlbumArtwork
+                      title={item.album.title}
+                      artistName={item.album.artistName}
+                      artworkUrl={item.album.artworkUrl}
+                      releaseGroupId={item.album.musicbrainzReleaseGroupId}
+                      releaseId={item.album.musicbrainzReleaseId}
+                      size="sm"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <p className="truncate font-display text-base font-bold text-[#F0EDE6] transition-colors group-hover:text-[#C9F23D]">
+                        {item.album.title}
+                      </p>
+                      <span className="shrink-0 font-mono text-[11px] font-semibold text-[#C9F23D] tabular-nums">
+                        {prog?.totalTracks
+                          ? `${prog.completedCount}/${prog.totalTracks}`
+                          : `${prog?.completedCount ?? 0} logged`}
+                      </span>
+                    </div>
+                    <p className="truncate text-xs text-[#9B9991]">{item.album.artistName}</p>
+                    <div className="mt-2.5 h-[3px] w-full bg-[#F0EDE6]/[0.1]">
+                      <div
+                        className="h-full bg-[#C9F23D] transition-all duration-300"
+                        style={{ width: `${Math.max(4, pct)}%` }}
+                      />
+                    </div>
+                    <div className="mt-1.5 flex items-center justify-between gap-2 font-mono text-[10px] text-[#9B9991]">
+                      <span className="truncate">{nextTrackLabel}</span>
+                      <span className="shrink-0 text-[#F0EDE6] group-hover:text-[#C9F23D]">
+                        Resume →
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Recent Album Artwork Shelf */}
       <section>
         <div className="mb-6 flex items-end justify-between gap-4 border-b border-[#F0EDE6]/[0.12] pb-3.5">
@@ -537,7 +609,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         <p className="mt-0.5 truncate text-xs text-[#9B9991]">
                           {isNone
                             ? 'Gym visit without music'
-                            : session.logs.map((l) => l.album.title).join(' / ')}
+                            : session.logs
+                                .map((l) =>
+                                  l.isPartial && (l.trackCompletions?.length ?? 0) > 0
+                                    ? `${l.album.title} (${formatTrackRangeLabel(l.trackCompletions ?? [])})`
+                                    : l.album.title,
+                                )
+                                .join(' / ')}
                         </p>
                       </div>
 
