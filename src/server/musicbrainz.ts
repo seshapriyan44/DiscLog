@@ -252,7 +252,7 @@ async function fetchMusicBrainzJson<T>(
 
       if (timedOut) {
         throw new MusicBrainzError(
-          'MusicBrainz took too long to respond. Your search is preserved — please try again.',
+          'MusicBrainz took too long to respond. Your search is preserved - please try again.',
           {
             code: 'TIMEOUT',
             httpStatus: 504,

@@ -87,13 +87,13 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "revision": "6a493422f78eca0d3e1768197c9a2521"
   }, {
     "url": "index.html",
-    "revision": "fd4f41fbc02fe2d1f632cd590e4822ec"
+    "revision": "4bfe6cf34edb52a263c9d0ee4b5c064a"
   }, {
     "url": "icon.svg",
-    "revision": "35a39b044703bb2a386b21d1b8f0d900"
+    "revision": "89f14666d3f20c04134c579b3ce6c833"
   }, {
     "url": "favicon.ico",
-    "revision": "fc13ddfe159d5a3fc6cf19f28a7dd2dd"
+    "revision": "4ba163295aa2836704e3bc29f5188225"
   }, {
     "url": "apple-touch-icon.png",
     "revision": "31d2718f875bd64c68c36eb5142439c0"
@@ -101,28 +101,28 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "assets/workbox-window.prod.es5-XocebZZQ.js",
     "revision": null
   }, {
-    "url": "assets/web-O8_C1YbY.js",
+    "url": "assets/web-VeSmQK6P.js",
     "revision": null
   }, {
-    "url": "assets/web-Dd08cu3Z.js",
+    "url": "assets/web-Dq1Chb9B.js",
     "revision": null
   }, {
-    "url": "assets/web-D94FoMbB.js",
+    "url": "assets/web-D9QfZkla.js",
     "revision": null
   }, {
-    "url": "assets/web-CwQ8WtfE.js",
+    "url": "assets/web-CHtVIm2W.js",
     "revision": null
   }, {
-    "url": "assets/web-CtXjxjEA.js",
+    "url": "assets/web-BKm6aNjb.js",
     "revision": null
   }, {
-    "url": "assets/index-KyKniP7X.css",
+    "url": "assets/index-DzfdgLgA.css",
     "revision": null
   }, {
-    "url": "assets/index-CVOuOB8g.js",
+    "url": "assets/index-A_U_v-3_.js",
     "revision": null
   }, {
-    "url": "assets/esm-CTu72wP8.js",
+    "url": "assets/esm-BqVwDMp1.js",
     "revision": null
   }, {
     "url": "assets/aistudio/image_d143442b.png",
@@ -131,8 +131,11 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "apple-touch-icon.png",
     "revision": "31d2718f875bd64c68c36eb5142439c0"
   }, {
+    "url": "favicon.ico",
+    "revision": "4ba163295aa2836704e3bc29f5188225"
+  }, {
     "url": "icon.svg",
-    "revision": "35a39b044703bb2a386b21d1b8f0d900"
+    "revision": "89f14666d3f20c04134c579b3ce6c833"
   }, {
     "url": "pwa-192x192.png",
     "revision": "6a493422f78eca0d3e1768197c9a2521"
@@ -144,7 +147,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "revision": "9d3c360caad771e4d4d5c5404ce01103"
   }, {
     "url": "manifest.webmanifest",
-    "revision": "4b99e0151fccd4900cf6020c4532a27f"
+    "revision": "cd564e64225e5ce54efbe2f319345a45"
   }], {});
   workbox.cleanupOutdatedCaches();
   workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("/index.html"), {

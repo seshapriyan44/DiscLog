@@ -23,12 +23,12 @@ interface AlbumArtworkProps {
 }
 
 const FALLBACK_SURFACES = [
-  'bg-[#181714] text-[#D8D3C8]',
-  'bg-[#151614] text-[#D4D6CC]',
-  'bg-[#191614] text-[#DCD3C9]',
-  'bg-[#161719] text-[#D1D3D6]',
-  'bg-[#181517] text-[#DBD0D6]',
-  'bg-[#171814] text-[#D6D8C8]',
+  'bg-[#1B1815] text-[#E6DDD0]',
+  'bg-[#171916] text-[#DCE0D5]',
+  'bg-[#1C1715] text-[#E8D8CC]',
+  'bg-[#17181B] text-[#D7DBE2]',
+  'bg-[#1A1619] text-[#E1D4DD]',
+  'bg-[#1A1914] text-[#E0DEC9]',
 ];
 
 function hashString(input: string): number {
@@ -115,7 +115,7 @@ export const AlbumArtwork: React.FC<AlbumArtworkProps> = ({
 
   return (
     <div
-      className={`relative aspect-square w-full overflow-hidden border border-[#F0EDE6]/[0.11] ${fallbackClass} select-none ${
+      className={`relative aspect-square w-full overflow-hidden rounded-[2px] border border-[#F5F5F2]/[0.1] ${fallbackClass} select-none ${
         !isLoaded && activeUrl ? 'sleeve-loading' : ''
       } ${className}`}
     >
@@ -129,7 +129,7 @@ export const AlbumArtwork: React.FC<AlbumArtworkProps> = ({
         {size === 'xs' || size === 'sm' ? (
           activeUrl && !isLoaded ? (
             <span
-              className="h-4 w-4 rounded-full border border-[#F0EDE6]/20 border-t-[#C9F23D] vinyl-loader-spin"
+              className="h-4 w-4 rounded-full border border-[#F5F5F2]/20 border-t-[#B7F000] vinyl-loader-spin"
               aria-hidden="true"
             />
           ) : (
@@ -138,22 +138,22 @@ export const AlbumArtwork: React.FC<AlbumArtworkProps> = ({
         ) : (
           <div className="flex h-full w-full flex-col justify-between p-2.5 text-left">
             <div className="flex items-center justify-between border-b border-current/15 pb-1.5">
-              <span className="font-mono text-[9px] tracking-[0.08em] opacity-55 tabular-nums">
+              <span className="font-mono text-[9px] tracking-[0.08em] opacity-60 tabular-nums">
                 {year || 'LP'}
               </span>
               {activeUrl && !isLoaded ? (
                 <span
-                  className="inline-block h-3.5 w-3.5 rounded-full border border-current/25 border-t-[#C9F23D] vinyl-loader-spin"
+                  className="inline-block h-3.5 w-3.5 rounded-full border border-current/25 border-t-[#B7F000] vinyl-loader-spin"
                   aria-hidden="true"
                 />
               ) : (
-                <Disc3 className="h-3 w-3 opacity-35" strokeWidth={1.5} />
+                <Disc3 className="h-3 w-3 opacity-40" strokeWidth={1.5} />
               )}
             </div>
-            <span className="type-display text-2xl font-extrabold leading-none opacity-75 sm:text-3xl">
+            <span className="type-display text-2xl font-semibold leading-none opacity-80 sm:text-3xl">
               {initials}
             </span>
-            <span className="w-full truncate border-t border-current/15 pt-1.5 text-[10px] font-medium opacity-55">
+            <span className="w-full truncate border-t border-current/15 pt-1.5 text-[10px] font-medium opacity-60">
               {artistName}
             </span>
           </div>

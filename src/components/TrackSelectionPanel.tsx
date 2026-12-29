@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Album,
   Check,
-  Disc3,
   ListChecks,
   Loader2,
   Lock,
@@ -18,6 +18,7 @@ import type {
 } from '../types.ts';
 import { fetchAlbumTracklistApi } from '../lib/api.ts';
 import { loadCachedTracklist, saveCachedTracklist } from '../lib/guestDb.ts';
+import { triggerHaptic } from '../lib/haptics.ts';
 import { formatDisplayDate, getReleaseYear } from '../lib/date.ts';
 import {
   computeAlbumProgress,
@@ -230,7 +231,6 @@ export const TrackSelectionPanel: React.FC<TrackSelectionPanelProps> = ({
       return;
     }
 
-    // Default to track selection so users always see and tick tracks BEFORE logging.
     setEntryMode('tracks');
     setSelectedKeys(new Set());
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -275,6 +275,7 @@ export const TrackSelectionPanel: React.FC<TrackSelectionPanelProps> = ({
 
   const toggleTrack = (trackKey: string) => {
     if (partition.previousTrackKeys.has(trackKey)) return;
+    triggerHaptic('light');
     setLocalError(null);
     setSelectedKeys((prev) => {
       const next = new Set(prev);
@@ -285,6 +286,7 @@ export const TrackSelectionPanel: React.FC<TrackSelectionPanelProps> = ({
   };
 
   const selectUpToTrack = (target: AlbumTrack) => {
+    triggerHaptic('light');
     setLocalError(null);
     const next = new Set<string>(selectedKeys);
     for (const t of displayTracks) {
@@ -300,6 +302,7 @@ export const TrackSelectionPanel: React.FC<TrackSelectionPanelProps> = ({
   };
 
   const handleSelectRemaining = () => {
+    triggerHaptic('light');
     setLocalError(null);
     const next = new Set<string>();
     for (const t of displayTracks) {
@@ -322,7 +325,6 @@ export const TrackSelectionPanel: React.FC<TrackSelectionPanelProps> = ({
     };
 
     if (entryMode === 'full') {
-      // Full-album log without touching any historical partial run
       return {
         album: {
           ...enrichedAlbum,
@@ -337,8 +339,6 @@ export const TrackSelectionPanel: React.FC<TrackSelectionPanelProps> = ({
       };
     }
 
-    // Track-by-track submission: ONLY include tracks newly selected (or edited) for sessionDate.
-    // Previously completed tracks from other dates are NEVER re-logged.
     const orderedKeys = displayTracks
       .map((t) => t.trackKey)
       .filter((k) => selectedKeys.has(k) && !partition.previousTrackKeys.has(k));
@@ -364,8 +364,6 @@ export const TrackSelectionPanel: React.FC<TrackSelectionPanelProps> = ({
       };
     });
 
-    // If a brand-new run selected EVERY single track on day 1, mark it cleanly as a completed full album listen
-    // while keeping every track completion record intact.
     const isCompleteSingleDay =
       partition.previousTrackKeys.size === 0 &&
       effectiveTotalTracks !== null &&
@@ -391,6 +389,7 @@ export const TrackSelectionPanel: React.FC<TrackSelectionPanelProps> = ({
   const handleLogClick = async () => {
     const payload = buildPayload();
     if (!payload) return;
+    triggerHaptic('medium');
     setLocalError(null);
     try {
       await onLogListening(payload);
@@ -402,6 +401,7 @@ export const TrackSelectionPanel: React.FC<TrackSelectionPanelProps> = ({
   const handleAddToQueueClick = () => {
     const payload = buildPayload();
     if (!payload) return;
+    triggerHaptic('light');
     setLocalError(null);
     onAddToQueue(payload);
   };
@@ -429,7 +429,7 @@ export const TrackSelectionPanel: React.FC<TrackSelectionPanelProps> = ({
       preview.selectedNewCount === 1 ? 'track' : 'tracks'
     })`;
     if (preview.willCompleteAlbum) {
-      return `${base} · Completes album`;
+      return `${base} · Completes LP`;
     }
     return base;
   })();
@@ -442,89 +442,115 @@ export const TrackSelectionPanel: React.FC<TrackSelectionPanelProps> = ({
 
   return (
     <div
-      className="border border-[#C9F23D]/45 bg-[#121210]"
+      className="detail-enter overflow-hidden rounded-[2px] border border-[#B7F000]/40 bg-[#131313] shadow-[0_24px_60px_-28px_rgba(0,0,0,0.85)]"
       role="region"
       aria-label={`Select tracks for ${album.title}`}
     >
-      {/* Album Header */}
-      <div className="flex items-start justify-between gap-4 border-b border-[#F0EDE6]/[0.1] p-4 sm:p-5">
-        <div className="flex min-w-0 items-start gap-4">
-          <div className="w-16 shrink-0 sm:w-20">
-            <AlbumArtwork
-              title={album.title}
-              artistName={album.artistName}
-              artworkUrl={album.artworkUrl}
-              releaseGroupId={rgId}
-              releaseId={releaseId}
-              releaseDate={album.releaseDate}
-              size="sm"
-            />
-          </div>
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[10px] uppercase tracking-wider tabular-nums">
-              <span
-                className={
-                  progress.status === 'in_progress'
-                    ? 'text-[#C9F23D]'
-                    : progress.status === 'completed'
-                      ? 'text-[#F0EDE6]'
-                      : 'text-[#9B9991]'
-                }
-              >
-                {statusLabel}
-              </span>
-              {progress.status === 'in_progress' && effectiveTotalTracks !== null && (
-                <span className="text-[#9B9991]">
-                  · {progress.completedCount}/{effectiveTotalTracks} previously saved
-                </span>
-              )}
-              {progress.status === 'completed' && progress.completedListenCount > 0 && (
-                <span className="text-[#9B9991]">
-                  · {progress.completedListenCount}{' '}
-                  {progress.completedListenCount === 1 ? 'listen' : 'listens'}
-                </span>
-              )}
+      {/* Clean Distraction-Free Logging Header */}
+      <div className="border-b border-[#F5F5F2]/[0.10] bg-[#0E0E0E] p-5 sm:p-6">
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex min-w-0 items-center gap-4">
+            <div className="w-[72px] shrink-0 sm:w-20">
+              <AlbumArtwork
+                title={album.title}
+                artistName={album.artistName}
+                artworkUrl={album.artworkUrl}
+                releaseGroupId={rgId}
+                releaseId={releaseId}
+                releaseDate={album.releaseDate}
+                size="md"
+              />
             </div>
-            <h3 className="font-display text-lg font-extrabold leading-tight text-[#F0EDE6] sm:text-xl">
-              {album.title}
-            </h3>
-            <p className="truncate text-xs text-[#9B9991]">
-              {album.artistName}
-              {year ? ` · ${year}` : ''}
-              {effectiveTotalTracks ? ` · ${effectiveTotalTracks} tracks` : ''}
-            </p>
-            <p className="font-mono text-[11px] text-[#6C6B64] tabular-nums">
-              Logging for {formatDisplayDate(sessionDate, { weekday: false })}
-            </p>
+
+            <div className="min-w-0 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] uppercase tracking-[0.12em] tabular-nums">
+                <span
+                  className={
+                    progress.status === 'in_progress'
+                      ? 'text-[#B7F000]'
+                      : progress.status === 'completed'
+                        ? 'text-[#F5F5F2]'
+                        : 'text-[#A1A1AA]'
+                  }
+                >
+                  {statusLabel}
+                </span>
+                {progress.status === 'in_progress' && effectiveTotalTracks !== null && (
+                  <span className="text-[#D4D4D8]">
+                    · {progress.completedCount}/{effectiveTotalTracks} previously saved
+                  </span>
+                )}
+                {progress.status === 'completed' && progress.completedListenCount > 0 && (
+                  <span className="text-[#D4D4D8]">
+                    · {progress.completedListenCount}{' '}
+                    {progress.completedListenCount === 1 ? 'listen' : 'listens'}
+                  </span>
+                )}
+              </div>
+
+              <h3 className="type-display text-2xl font-medium leading-[1.06] text-[#F5F5F2] sm:text-3xl">
+                {album.title}
+              </h3>
+
+              <p className="truncate text-sm text-[#D4D4D8]">
+                {album.artistName}
+                {year ? ` · ${year}` : ''}
+                {effectiveTotalTracks ? ` · ${effectiveTotalTracks} tracks` : ''}
+              </p>
+
+              <p className="font-mono text-[11px] text-[#A1A1AA] tabular-nums">
+                Entry date · {formatDisplayDate(sessionDate, { weekday: false })}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 flex-col items-end gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="press-tactile inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[2px] border border-[#F5F5F2]/[0.18] bg-[#141414] text-[#D4D4D8] transition-colors hover:border-[#F5F5F2]/45 hover:text-[#F5F5F2]"
+              aria-label="Close track selector"
+            >
+              <X className="h-4 w-4" />
+            </button>
+
+            {effectiveTotalTracks !== null && effectiveTotalTracks > 0 && (
+              <div className="hidden rounded-[2px] border border-[#F5F5F2]/[0.12] bg-[#131313] px-2.5 py-1.5 text-right font-mono tabular-nums sm:block">
+                <p className="text-[12px] font-bold leading-none text-[#F5F5F2]">
+                  {entryMode === 'full'
+                    ? `${effectiveTotalTracks}/${effectiveTotalTracks}`
+                    : `${preview.projectedCompleted}/${effectiveTotalTracks}`}
+                </p>
+                <p className="mt-1 text-[9px] uppercase tracking-[0.08em] text-[#8B8B93]">
+                  tracks
+                </p>
+              </div>
+            )}
           </div>
         </div>
-
-        <button
-          type="button"
-          onClick={onClose}
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center border border-[#F0EDE6]/[0.14] text-[#9B9991] transition-colors hover:border-[#F0EDE6]/40 hover:text-[#F0EDE6]"
-          aria-label="Close track selector"
-        >
-          <X className="h-4 w-4" />
-        </button>
       </div>
 
-      {/* Mode Switch + Live Progress */}
-      <div className="space-y-3 border-b border-[#F0EDE6]/[0.1] bg-[#0B0B0A]/60 px-4 py-3.5 sm:px-5">
+      {/* Mode Switch + Live Two-Tone Progress */}
+      <div className="space-y-3 border-b border-[#F5F5F2]/[0.09] bg-[#0D0D0D] px-5 py-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center border border-[#F0EDE6]/[0.14]" role="radiogroup" aria-label="Logging mode for this album">
+          <div
+            className="flex items-center overflow-hidden rounded-[2px] border border-[#F5F5F2]/[0.16] bg-[#141414]"
+            role="radiogroup"
+            aria-label="Logging mode for this album"
+          >
             <button
               type="button"
               role="radio"
               aria-checked={entryMode === 'tracks'}
               onClick={() => {
+                triggerHaptic('light');
                 setEntryMode('tracks');
                 setLocalError(null);
               }}
-              className={`type-condensed inline-flex min-h-[36px] items-center gap-1.5 px-3.5 text-[11px] font-bold transition-colors ${
+              className={`type-ui inline-flex min-h-[38px] items-center gap-1.5 px-3.5 text-[12px] font-medium transition-colors ${
                 entryMode === 'tracks'
-                  ? 'bg-[#C9F23D] text-[#0B0B0A]'
-                  : 'text-[#9B9991] hover:text-[#F0EDE6]'
+                  ? 'bg-[#B7F000] text-[#090909]'
+                  : 'text-[#A1A1AA] hover:text-[#F5F5F2]'
               }`}
             >
               <ListChecks className="h-3.5 w-3.5" />
@@ -535,46 +561,49 @@ export const TrackSelectionPanel: React.FC<TrackSelectionPanelProps> = ({
               role="radio"
               aria-checked={entryMode === 'full'}
               onClick={() => {
+                triggerHaptic('light');
                 setEntryMode('full');
                 setLocalError(null);
               }}
-              className={`type-condensed inline-flex min-h-[36px] items-center gap-1.5 border-l border-[#F0EDE6]/[0.14] px-3.5 text-[11px] font-bold transition-colors ${
+              className={`type-ui inline-flex min-h-[38px] items-center gap-1.5 border-l border-[#F5F5F2]/[0.14] px-3.5 text-[12px] font-medium transition-colors ${
                 entryMode === 'full'
-                  ? 'bg-[#F0EDE6] text-[#0B0B0A]'
-                  : 'text-[#9B9991] hover:text-[#F0EDE6]'
+                  ? 'bg-[#F5F5F2] text-[#090909]'
+                  : 'text-[#A1A1AA] hover:text-[#F5F5F2]'
               }`}
             >
-              <Disc3 className="h-3.5 w-3.5" />
+              <Album className="h-3.5 w-3.5" />
               <span>Full album</span>
             </button>
           </div>
 
           <div className="font-mono text-[11px] tabular-nums">
             {entryMode === 'full' ? (
-              <span className="text-[#F0EDE6]">
-                {effectiveTotalTracks ? `${effectiveTotalTracks}/${effectiveTotalTracks} tracks` : 'Full album listen'}
+              <span className="text-[#F5F5F2]">
+                {effectiveTotalTracks
+                  ? `${effectiveTotalTracks}/${effectiveTotalTracks} tracks`
+                  : 'Complete album listen'}
               </span>
             ) : (
-              <span className="flex flex-wrap items-center gap-x-2 text-[#9B9991]">
-                <span className="font-bold text-[#F0EDE6]">
+              <span className="flex flex-wrap items-center gap-x-2 text-[#A1A1AA]">
+                <span className="font-bold text-[#F5F5F2]">
                   {effectiveTotalTracks !== null
                     ? `${preview.projectedCompleted}/${effectiveTotalTracks} tracks`
                     : `${preview.selectedNewCount} selected`}
                 </span>
                 {preview.previousCount > 0 && (
-                  <span className="text-[#6C6B64]">
+                  <span className="text-[#8B8B93]">
                     ({preview.previousCount} saved + {preview.selectedNewCount} new)
                   </span>
                 )}
                 {preview.willCompleteAlbum && (
-                  <span className="text-[#C9F23D]">· Completes album</span>
+                  <span className="text-[#B7F000]">· Completes LP</span>
                 )}
               </span>
             )}
           </div>
         </div>
 
-        {/* Hairline Progress Bar */}
+        {/* Hairline Two-Tone Progress Bar (previously saved off-white vs newly selected lime) */}
         {effectiveTotalTracks !== null && effectiveTotalTracks > 0 && (() => {
           const prevPct =
             entryMode === 'tracks' && preview.previousCount > 0
@@ -593,17 +622,17 @@ export const TrackSelectionPanel: React.FC<TrackSelectionPanelProps> = ({
                   )
                 : currentBarPercent;
           return (
-            <div className="h-1.5 w-full overflow-hidden bg-[#F0EDE6]/[0.08]">
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#F5F5F2]/[0.08]">
               <div className="relative h-full w-full">
                 {prevPct > 0 && (
                   <div
-                    className="absolute inset-y-0 left-0 bg-[#F0EDE6]/40 transition-all duration-200"
+                    className="absolute inset-y-0 left-0 bg-[#F5F5F2]/45 transition-all duration-300"
                     style={{ width: `${prevPct}%` }}
                   />
                 )}
                 <div
-                  className={`absolute inset-y-0 transition-all duration-200 ${
-                    entryMode === 'full' ? 'bg-[#F0EDE6]' : 'bg-[#C9F23D]'
+                  className={`absolute inset-y-0 transition-all duration-300 ${
+                    entryMode === 'full' ? 'bg-[#F5F5F2]' : 'bg-[#B7F000]'
                   }`}
                   style={{ left: `${prevPct}%`, width: `${activePct}%` }}
                 />
@@ -613,7 +642,7 @@ export const TrackSelectionPanel: React.FC<TrackSelectionPanelProps> = ({
         })()}
 
         {partition.isCompletedIdle && entryMode === 'tracks' && (
-          <p className="text-[11px] leading-relaxed text-[#9B9991]">
+          <p className="text-[11px] leading-relaxed text-[#A1A1AA]">
             Previously completed ({progress.completedListenCount}{' '}
             {progress.completedListenCount === 1 ? 'listen' : 'listens'}). Selecting tracks starts a
             new listening run without changing past dates.
@@ -621,63 +650,71 @@ export const TrackSelectionPanel: React.FC<TrackSelectionPanelProps> = ({
         )}
 
         {partition.hasActivePartialRun && entryMode === 'tracks' && (
-          <p className="text-[11px] leading-relaxed text-[#9B9991]">
+          <p className="text-[11px] leading-relaxed text-[#A1A1AA]">
             Restored {partition.previousTrackKeys.size}{' '}
             {partition.previousTrackKeys.size === 1 ? 'track' : 'tracks'} already completed on
-            earlier dates. Checked & locked tracks will not be logged again.
+            earlier dates. Locked tracks will not be logged twice.
           </p>
         )}
       </div>
 
       {/* Tracklist Body */}
       {entryMode === 'full' ? (
-        <div className="px-4 py-6 sm:px-5">
-          <p className="max-w-xl text-sm leading-relaxed text-[#9B9991]">
-            Logs <span className="text-[#F0EDE6]">{album.title}</span> as a complete full-album
-            listen on {formatDisplayDate(sessionDate)}.{' '}
-            {partition.isCompletedIdle
-              ? 'Your previous listening sessions are kept intact.'
-              : 'Switch to Select tracks if you only listened to part of it.'}
-          </p>
+        <div className="px-5 py-8">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-5">
+            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#B7F000]">
+              Full spin
+            </span>
+            <p className="max-w-xl text-sm leading-relaxed text-[#D4D4D8]">
+              Logs <span className="font-medium text-[#F5F5F2]">{album.title}</span> as a complete
+              album listen on {formatDisplayDate(sessionDate)}.{' '}
+              {partition.isCompletedIdle
+                ? 'Your previous listening sessions stay intact.'
+                : 'Switch to Select tracks if you only finished part of the record.'}
+            </p>
+          </div>
         </div>
       ) : (
         <div className="space-y-3 p-4 sm:p-5">
           {!isOnline && tracks.length > 0 && (
-            <p className="inline-flex items-center gap-1.5 font-mono text-[10px] text-amber-300">
+            <p className="inline-flex items-center gap-1.5 font-mono text-[10px] text-[#EAB308]">
               <WifiOff className="h-3 w-3" />
               <span>Using cached tracklist offline.</span>
             </p>
           )}
 
           {loadingTracklist && displayTracks.length === 0 ? (
-            <div className="flex min-h-[140px] items-center justify-center gap-2.5 text-xs text-[#9B9991]">
-              <Loader2 className="h-4 w-4 animate-spin text-[#C9F23D]" />
-              <span>Loading tracklist…</span>
+            <div className="flex min-h-[160px] items-center justify-center gap-2.5 text-xs text-[#A1A1AA]">
+              <Loader2 className="h-4 w-4 animate-spin text-[#B7F000]" />
+              <span>Reading tracklist from sleeve…</span>
             </div>
           ) : displayTracks.length === 0 ? (
-            <div className="space-y-4 border border-dashed border-[#F0EDE6]/[0.16] p-4">
+            <div className="space-y-4 rounded-[2px] border border-dashed border-[#F5F5F2]/[0.16] p-5">
               <div className="space-y-1">
-                <p className="text-xs font-medium text-[#F0EDE6]">
+                <p className="text-sm font-medium text-[#F5F5F2]">
                   {tracklistMessage || 'Tracklist is unavailable for this release.'}
                 </p>
-                <p className="text-[11px] text-[#9B9991]">
+                <p className="text-xs text-[#A1A1AA]">
                   You can retry, enter the album’s track count to select by track number, or switch
                   to Full album.
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2.5">
                 {tracklistUnavailable && isOnline && (
                   <button
                     type="button"
                     onClick={() => setRetryNonce((n) => n + 1)}
-                    className="type-condensed inline-flex min-h-[36px] items-center gap-1.5 border border-[#F0EDE6]/[0.2] px-3 text-[11px] font-bold text-[#F0EDE6] hover:border-[#C9F23D] hover:text-[#C9F23D]"
+                    className="type-ui inline-flex min-h-[38px] items-center gap-1.5 rounded-[2px] border border-[#F5F5F2]/[0.20] px-3.5 text-[12px] font-medium text-[#F5F5F2] hover:border-[#B7F000] hover:text-[#B7F000]"
                   >
                     <RotateCw className="h-3.5 w-3.5" />
                     <span>Retry</span>
                   </button>
                 )}
                 <div className="flex items-center gap-2">
-                  <label htmlFor="manual-track-count" className="font-mono text-[10px] text-[#9B9991]">
+                  <label
+                    htmlFor="manual-track-count"
+                    className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#A1A1AA]"
+                  >
                     Track count
                   </label>
                   <input
@@ -689,7 +726,7 @@ export const TrackSelectionPanel: React.FC<TrackSelectionPanelProps> = ({
                     value={manualTotalDraft}
                     onChange={(e) => setManualTotalDraft(e.target.value)}
                     placeholder="e.g. 22"
-                    className="h-9 w-24 border border-[#F0EDE6]/[0.2] bg-[#0B0B0A] px-2.5 font-mono text-xs text-[#F0EDE6] tabular-nums focus:border-[#C9F23D] focus:outline-none"
+                    className="h-9 w-24 rounded-[2px] border border-[#F5F5F2]/[0.20] bg-[#090909] px-2.5 font-mono text-xs text-[#F5F5F2] tabular-nums focus:border-[#B7F000] focus:outline-none"
                   />
                 </div>
               </div>
@@ -697,16 +734,16 @@ export const TrackSelectionPanel: React.FC<TrackSelectionPanelProps> = ({
           ) : (
             <>
               {/* Quick selection toolbar */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F0EDE6]/[0.08] pb-2.5">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-[#9B9991]">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F5F5F2]/[0.09] pb-2.5">
+                <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#A1A1AA]">
                   Tick only tracks listened to completely
                 </span>
-                <div className="flex items-center gap-3 font-mono text-[11px]">
+                <div className="flex items-center gap-4 font-mono text-[11px]">
                   {!allRemainingSelected && (
                     <button
                       type="button"
                       onClick={handleSelectRemaining}
-                      className="text-[#C9F23D] underline underline-offset-4 hover:text-[#D8FA5E]"
+                      className="text-[#B7F000] underline underline-offset-4 transition-colors hover:text-[#C8F533]"
                     >
                       {partition.previousTrackKeys.size > 0 ? 'Select remaining' : 'Select all'}
                     </button>
@@ -715,7 +752,7 @@ export const TrackSelectionPanel: React.FC<TrackSelectionPanelProps> = ({
                     <button
                       type="button"
                       onClick={handleClearSelection}
-                      className="text-[#9B9991] underline underline-offset-4 hover:text-[#F0EDE6]"
+                      className="text-[#A1A1AA] underline underline-offset-4 transition-colors hover:text-[#F5F5F2]"
                     >
                       Clear
                     </button>
@@ -723,16 +760,16 @@ export const TrackSelectionPanel: React.FC<TrackSelectionPanelProps> = ({
                 </div>
               </div>
 
-              {/* Scrollable track list */}
-              <div className="relative max-h-[360px] space-y-4 overflow-y-auto pr-1">
+              {/* Scrollable track list - `relative` keeps sr-only inputs anchored inside scroll container */}
+              <div className="relative max-h-[380px] space-y-4 overflow-y-auto pr-1">
                 {discGroups.map(([discNum, discTracks]) => (
                   <div key={discNum} className="space-y-1">
                     {hasMultipleDiscs && (
-                      <p className="sticky top-0 z-10 border-b border-[#F0EDE6]/[0.08] bg-[#121210] py-1 font-mono text-[10px] uppercase tracking-widest text-[#9B9991]">
+                      <p className="sticky top-0 z-10 border-b border-[#F5F5F2]/[0.10] bg-[#131313] py-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-[#B7F000]">
                         Disc {discNum}
                       </p>
                     )}
-                    <ul className="divide-y divide-[#F0EDE6]/[0.06]">
+                    <ul className="divide-y divide-[#F5F5F2]/[0.06]">
                       {discTracks.map((track) => {
                         const prevDate = partition.previousTrackDateMap[track.trackKey];
                         const isPreviouslyCompleted = Boolean(prevDate);
@@ -745,14 +782,14 @@ export const TrackSelectionPanel: React.FC<TrackSelectionPanelProps> = ({
                             key={track.trackKey}
                             className={`group flex items-center justify-between gap-2 transition-colors ${
                               isPreviouslyCompleted
-                                ? 'bg-[#F0EDE6]/[0.02] text-[#6C6B64]'
+                                ? 'bg-[#F5F5F2]/[0.025] text-[#71717A]'
                                 : isSelected
-                                  ? 'bg-[#C9F23D]/[0.08] text-[#F0EDE6]'
-                                  : 'text-[#F0EDE6] hover:bg-[#1A1A17]'
+                                  ? 'bg-[#B7F000]/[0.10] text-[#F5F5F2]'
+                                  : 'text-[#F5F5F2] hover:bg-[#1B1B1B]'
                             }`}
                           >
                             <label
-                              className={`relative flex min-h-[44px] flex-1 cursor-pointer items-center gap-3 px-2 py-2 ${
+                              className={`relative flex min-h-[46px] flex-1 cursor-pointer items-center gap-3 px-2.5 py-2 ${
                                 isPreviouslyCompleted ? 'cursor-default' : ''
                               }`}
                             >
@@ -764,12 +801,12 @@ export const TrackSelectionPanel: React.FC<TrackSelectionPanelProps> = ({
                                 className="peer sr-only left-2 top-1/2 -translate-y-1/2"
                               />
                               <span
-                                className={`flex h-5 w-5 shrink-0 items-center justify-center border transition-colors peer-focus-visible:ring-1 peer-focus-visible:ring-[#C9F23D] peer-focus-visible:ring-offset-1 peer-focus-visible:ring-offset-[#121210] ${
+                                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-[2px] border transition-colors peer-focus-visible:ring-1 peer-focus-visible:ring-[#B7F000] peer-focus-visible:ring-offset-1 peer-focus-visible:ring-offset-[#131313] ${
                                   isPreviouslyCompleted
-                                    ? 'border-[#F0EDE6]/25 bg-[#F0EDE6]/15 text-[#9B9991]'
+                                    ? 'border-[#F5F5F2]/20 bg-[#F5F5F2]/12 text-[#A1A1AA]'
                                     : isSelected
-                                      ? 'border-[#C9F23D] bg-[#C9F23D] text-[#0B0B0A]'
-                                      : 'border-[#F0EDE6]/25 bg-transparent text-transparent group-hover:border-[#F0EDE6]/55'
+                                      ? 'check-pop border-[#B7F000] bg-[#B7F000] text-[#090909]'
+                                      : 'border-[#F5F5F2]/25 bg-transparent text-transparent group-hover:border-[#B7F000]/75'
                                 }`}
                                 aria-hidden="true"
                               >
@@ -780,25 +817,25 @@ export const TrackSelectionPanel: React.FC<TrackSelectionPanelProps> = ({
                                 ) : null}
                               </span>
 
-                              <span className="w-6 shrink-0 text-right font-mono text-[11px] text-[#6C6B64] tabular-nums">
+                              <span className="w-6 shrink-0 text-right font-mono text-[11px] text-[#71717A] tabular-nums">
                                 {String(track.trackNumber).padStart(2, '0')}
                               </span>
 
-                              <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
+                              <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium">
                                 {track.title}
                               </span>
 
                               {isPreviouslyCompleted ? (
-                                <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[10px] text-[#9B9991] tabular-nums">
+                                <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[10px] text-[#A1A1AA] tabular-nums">
                                   <Lock className="h-2.5 w-2.5" />
                                   <span>{formatDisplayDate(prevDate, { includeYear: false })}</span>
                                 </span>
                               ) : isSelected ? (
-                                <span className="shrink-0 font-mono text-[10px] text-[#C9F23D]">
+                                <span className="shrink-0 font-mono text-[10px] text-[#B7F000]">
                                   This visit
                                 </span>
                               ) : durationStr ? (
-                                <span className="shrink-0 font-mono text-[10px] text-[#6C6B64] tabular-nums">
+                                <span className="shrink-0 font-mono text-[10px] text-[#71717A] tabular-nums">
                                   {durationStr}
                                 </span>
                               ) : null}
@@ -808,7 +845,7 @@ export const TrackSelectionPanel: React.FC<TrackSelectionPanelProps> = ({
                               <button
                                 type="button"
                                 onClick={() => selectUpToTrack(track)}
-                                className="mr-2 hidden shrink-0 border border-[#F0EDE6]/[0.14] px-2 py-1 font-mono text-[10px] text-[#9B9991] transition-colors hover:border-[#C9F23D] hover:text-[#C9F23D] group-hover:inline-flex"
+                                className="mr-2 hidden shrink-0 rounded-[2px] border border-[#F5F5F2]/[0.14] px-2 py-1 font-mono text-[10px] text-[#A1A1AA] transition-colors hover:border-[#B7F000] hover:text-[#B7F000] group-hover:inline-flex"
                                 title={`Select tracks through ${track.trackNumber}`}
                               >
                                 Up to {track.trackNumber}
@@ -828,7 +865,7 @@ export const TrackSelectionPanel: React.FC<TrackSelectionPanelProps> = ({
 
       {localError && (
         <div
-          className="mx-4 mb-3 border border-red-500/40 bg-red-950/30 px-3.5 py-2.5 text-xs text-red-200 sm:mx-5"
+          className="mx-4 mb-3 rounded-[2px] border border-[#E07A6B]/40 bg-[#2B1917] px-3.5 py-2.5 text-xs text-[#F2CFC9] sm:mx-5"
           role="alert"
         >
           {localError}
@@ -836,13 +873,13 @@ export const TrackSelectionPanel: React.FC<TrackSelectionPanelProps> = ({
       )}
 
       {/* Footer Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[#F0EDE6]/[0.1] bg-[#0B0B0A]/60 px-4 py-3.5 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[#F5F5F2]/[0.10] bg-[#0D0D0D] px-5 py-4">
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={() => void handleLogClick()}
             disabled={primaryDisabled}
-            className="type-condensed inline-flex min-h-[44px] items-center justify-center gap-2 bg-[#C9F23D] px-5 text-xs font-bold text-[#0B0B0A] transition-colors hover:bg-[#D8FA5E] disabled:cursor-not-allowed disabled:opacity-45"
+            className="press-tactile type-ui inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[2px] bg-[#B7F000] px-5 text-[13px] font-semibold text-[#090909] transition-colors hover:bg-[#C8F533] disabled:cursor-not-allowed disabled:opacity-45"
           >
             {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             <span>{primaryButtonText}</span>
@@ -852,7 +889,7 @@ export const TrackSelectionPanel: React.FC<TrackSelectionPanelProps> = ({
             type="button"
             onClick={handleAddToQueueClick}
             disabled={primaryDisabled}
-            className="type-condensed inline-flex min-h-[44px] items-center justify-center gap-1.5 border border-[#F0EDE6]/[0.2] px-4 text-xs font-bold text-[#F0EDE6] transition-colors hover:border-[#C9F23D] hover:text-[#C9F23D] disabled:cursor-not-allowed disabled:opacity-45"
+            className="press-tactile type-ui inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[2px] border border-[#F5F5F2]/[0.20] px-4 text-[12px] font-medium text-[#F5F5F2] transition-colors hover:border-[#B7F000] hover:text-[#B7F000] disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>
@@ -868,7 +905,7 @@ export const TrackSelectionPanel: React.FC<TrackSelectionPanelProps> = ({
         <button
           type="button"
           onClick={onClose}
-          className="type-condensed inline-flex min-h-[44px] items-center px-3 text-xs text-[#9B9991] transition-colors hover:text-[#F0EDE6]"
+          className="type-ui inline-flex min-h-[44px] items-center px-3 text-xs font-medium text-[#A1A1AA] transition-colors hover:text-[#F5F5F2]"
         >
           Back
         </button>

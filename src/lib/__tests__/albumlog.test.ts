@@ -18,7 +18,15 @@ import {
   formatTrackRangeLabel,
   makeTrackKey,
   partitionTrackKeysForSessionDate,
+  reconcileTrackPanelSubmit,
 } from '../progress.ts';
+import {
+  buildAtmospherePaletteFromRgb,
+  extractDominantRgbFromPixels,
+  findAtmosphereAlbum,
+  makeAtmosphereSourceKey,
+  rgbToHsl,
+} from '../albumTheme.ts';
 import {
   formatResolutionLabel,
   getArtworkCandidates,
@@ -2123,7 +2131,7 @@ test('Partial album listening: multi-day 22-track run preserves dates, transitio
       };
     });
 
-  // Day 1: Dec 29 — Tracks 1-8 (in progress)
+  // Day 1: Dec 29 - Tracks 1-8 (in progress)
   const day1: GymSessionRecord = {
     id: 1,
     profileId: 1,
@@ -2165,7 +2173,7 @@ test('Partial album listening: multi-day 22-track run preserves dates, transitio
   assert.equal(statsDay1.inProgressAlbumsCount, 1);
   assert.equal(statsDay1.totalTracksLogged, 8);
 
-  // Day 2: Dec 30 — Tracks 9-15 (still in progress)
+  // Day 2: Dec 30 - Tracks 9-15 (still in progress)
   const day2: GymSessionRecord = {
     id: 2,
     profileId: 1,
@@ -2194,7 +2202,7 @@ test('Partial album listening: multi-day 22-track run preserves dates, transitio
   assert.equal(progAfterDay2.nextTrack?.trackKey, 'd1:t16');
   assert.equal(progAfterDay2.trackSessionDateMap['d1:t9'], '2025-12-30');
 
-  // Day 3: Dec 31 — Tracks 16-22 (completes the album!)
+  // Day 3: Dec 31 - Tracks 16-22 (completes the album!)
   const day3: GymSessionRecord = {
     id: 3,
     profileId: 1,
@@ -2665,4 +2673,328 @@ test('Search-time track selection restores previously completed tracks, prevents
   );
 });
 
+test('Dynamic Album Atmosphere selects latest logged album, ignores None days, counts partials, and invalidates cache keys when artwork changes', () => {
+  const albumA: AlbumRecord = {
+    id: 1,
+    musicbrainzReleaseGroupId: 'itunes:album:1001',
+    musicbrainzReleaseId: null,
+    title: 'Kiss Land',
+    artistName: 'The Weeknd',
+    releaseDate: '2013-09-10',
+    artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/a.jpg/600x600bb.jpg',
+    trackCount: 10,
+    primaryType: 'Album',
+    createdAt: '2025-12-01T10:00:00.000Z',
+  };
+  const albumB: AlbumRecord = {
+    ...albumA,
+    id: 2,
+    musicbrainzReleaseGroupId: 'itunes:album:2002',
+    title: 'After Hours',
+    artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/b.jpg/600x600bb.jpg',
+  };
+
+  // Empty archive returns null
+  assert.equal(findAtmosphereAlbum([]), null);
+
+  // Only None days returns null (falls back to default black and lime)
+  const noneOnly: GymSessionRecord = {
+    id: 10,
+    profileId: 1,
+    sessionDate: '2025-12-05',
+    createdAt: '2025-12-05T10:00:00.000Z',
+    updatedAt: '2025-12-05T10:00:00.000Z',
+    logs: [],
+  };
+  assert.equal(findAtmosphereAlbum([noneOnly]), null);
+
+  // Older partial album + newer None day -> keeps partial album atmosphere
+  const partialSession: GymSessionRecord = {
+    id: 11,
+    profileId: 1,
+    sessionDate: '2025-12-04',
+    createdAt: '2025-12-04T10:00:00.000Z',
+    updatedAt: '2025-12-04T10:00:00.000Z',
+    logs: [
+      {
+        id: 101,
+        gymSessionId: 11,
+        albumId: albumA.id,
+        sortOrder: 0,
+        isPartial: true,
+        totalTracksSnapshot: 10,
+        createdAt: '2025-12-04T10:00:00.000Z',
+        album: albumA,
+      },
+    ],
+  };
+  const kept = findAtmosphereAlbum([noneOnly, partialSession]);
+  assert.ok(kept);
+  assert.equal(kept.album.title, 'Kiss Land');
+  assert.equal(kept.sessionDate, '2025-12-04');
+
+  // Newer album log switches atmosphere to the latest logged album
+  const newerFullSession: GymSessionRecord = {
+    id: 12,
+    profileId: 1,
+    sessionDate: '2025-12-06',
+    createdAt: '2025-12-06T10:00:00.000Z',
+    updatedAt: '2025-12-06T10:00:00.000Z',
+    logs: [
+      {
+        id: 102,
+        gymSessionId: 12,
+        albumId: albumB.id,
+        sortOrder: 0,
+        isPartial: false,
+        totalTracksSnapshot: 14,
+        createdAt: '2025-12-06T10:00:00.000Z',
+        album: albumB,
+      },
+    ],
+  };
+  const updated = findAtmosphereAlbum([partialSession, noneOnly, newerFullSession]);
+  assert.ok(updated);
+  assert.equal(updated.album.title, 'After Hours');
+
+  // Same album with updated artwork URL yields a distinct cache key
+  const key1 = makeAtmosphereSourceKey(albumA);
+  const key2 = makeAtmosphereSourceKey({
+    ...albumA,
+    artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/a-new.jpg/600x600bb.jpg',
+  });
+  assert.notEqual(key1, key2);
+
+  // Chromatic extraction favors vibrant hue over flat black border
+  const width = 8;
+  const height = 8;
+  const redPixels = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < width * height; i += 1) {
+    const isAccent = i % 3 === 0;
+    redPixels[i * 4] = isAccent ? 200 : 12;
+    redPixels[i * 4 + 1] = isAccent ? 24 : 12;
+    redPixels[i * 4 + 2] = isAccent ? 40 : 12;
+    redPixels[i * 4 + 3] = 255;
+  }
+  const rgb = extractDominantRgbFromPixels(redPixels, width, height);
+  const palette = buildAtmospherePaletteFromRgb(rgb.r, rgb.g, rgb.b, key1);
+  assert.equal(palette.isMonochrome, false);
+  const hsl = rgbToHsl(rgb.r, rgb.g, rgb.b);
+  assert.ok(hsl.s > 0.5);
+
+  // Grayscale artwork yields a calm monochrome palette
+  const grayPalette = buildAtmospherePaletteFromRgb(120, 122, 124, 'mono-key');
+  assert.equal(grayPalette.isMonochrome, true);
+  assert.equal(grayPalette.surface, '#141517');
+});
+
+test('PART 12 regression tests A-F: visit album removal and replacement never resurrect removed albums', () => {
+  const albumA = makeAlbum(101, 'rg-album-a', 'Album A', 'Artist One', '2021');
+  const albumB = makeAlbum(102, 'rg-album-b', 'Album B', 'Artist Two', '2022');
+  const albumC = makeAlbum(103, 'rg-album-c', 'Album C', 'Artist Three', '2023');
+
+  const inputA = {
+    musicbrainzReleaseGroupId: albumA.musicbrainzReleaseGroupId,
+    title: albumA.title,
+    artistName: albumA.artistName,
+    trackCount: 10,
+    isPartial: false,
+    totalTracksSnapshot: 10,
+    trackCompletions: [],
+  };
+  const inputB = {
+    musicbrainzReleaseGroupId: albumB.musicbrainzReleaseGroupId,
+    title: albumB.title,
+    artistName: albumB.artistName,
+    trackCount: 12,
+    isPartial: false,
+    totalTracksSnapshot: 12,
+    trackCompletions: [],
+  };
+  const inputC = {
+    musicbrainzReleaseGroupId: albumC.musicbrainzReleaseGroupId,
+    title: albumC.title,
+    artistName: albumC.artistName,
+    trackCount: 8,
+    isPartial: false,
+    totalTracksSnapshot: 8,
+    trackCompletions: [],
+  };
+
+  // Sanity: additive single-album save is still allowed ONLY when no existing album was removed
+  const sameAlbumUpdate = reconcileTrackPanelSubmit({
+    existingSessionLogs: [{ album: albumA }],
+    queuedAlbums: [inputA],
+    submittedAlbum: inputA,
+  });
+  assert.equal(sameAlbumUpdate.strategy, 'save_partial_progress');
+  assert.deepEqual(sameAlbumUpdate.removedRgIds, []);
+
+  // Test A: Replace Album A with Album B (user clicked X on A, queue is [], logs B)
+  const existingSingle = makeSession(1, '2026-12-28', [albumA]);
+  const replaceAWithB = reconcileTrackPanelSubmit({
+    existingSessionLogs: existingSingle.logs,
+    queuedAlbums: [],
+    submittedAlbum: inputB,
+  });
+  assert.equal(replaceAWithB.strategy, 'upsert_session');
+  assert.deepEqual(replaceAWithB.removedRgIds, ['rg-album-a']);
+  assert.deepEqual(
+    replaceAWithB.nextAlbums.map((a) => a.musicbrainzReleaseGroupId),
+    ['rg-album-b'],
+  );
+  const afterReplaceA = applyPendingQueue([existingSingle], [
+    {
+      id: 'rep-1',
+      type: 'upsert_session',
+      sessionDate: '2026-12-28',
+      createdAt: '2026-12-28T12:00:00.000Z',
+      payload: { mode: 'music', albums: replaceAWithB.nextAlbums },
+    },
+  ]);
+  assert.deepEqual(
+    afterReplaceA[0].logs.map((l) => l.album.musicbrainzReleaseGroupId),
+    ['rg-album-b'],
+  );
+
+  // Test B: Remove Album A without replacement -> saved as None visit, album stays on other dates
+  const otherDateWithA = makeSession(2, '2026-12-20', [albumA]);
+  const afterClearAll = applyPendingQueue([existingSingle, otherDateWithA], [
+    {
+      id: 'clear-1',
+      type: 'upsert_session',
+      sessionDate: '2026-12-28',
+      createdAt: '2026-12-28T12:05:00.000Z',
+      payload: { mode: 'none', albums: [] },
+    },
+  ]);
+  const dec28 = afterClearAll.find((s) => s.sessionDate === '2026-12-28')!;
+  const dec20 = afterClearAll.find((s) => s.sessionDate === '2026-12-20')!;
+  assert.equal(dec28.logs.length, 0);
+  assert.deepEqual(
+    dec20.logs.map((l) => l.album.musicbrainzReleaseGroupId),
+    ['rg-album-a'],
+  );
+
+  // Test C: Multi-album [A, B] -> remove A, keep B, add C -> B and C remain, A absent, no duplicates
+  const existingMulti = makeSession(3, '2026-12-27', [albumA, albumB]);
+  const multiEdit = reconcileTrackPanelSubmit({
+    existingSessionLogs: existingMulti.logs,
+    queuedAlbums: [inputB, inputB],
+    submittedAlbum: inputC,
+  });
+  assert.equal(multiEdit.strategy, 'upsert_session');
+  assert.deepEqual(multiEdit.removedRgIds, ['rg-album-a']);
+  assert.deepEqual(
+    multiEdit.nextAlbums.map((a) => a.musicbrainzReleaseGroupId),
+    ['rg-album-b', 'rg-album-c'],
+  );
+  const afterMultiEdit = applyPendingQueue([existingMulti], [
+    {
+      id: 'multi-1',
+      type: 'upsert_session',
+      sessionDate: '2026-12-27',
+      createdAt: '2026-12-27T12:00:00.000Z',
+      payload: { mode: 'music', albums: multiEdit.nextAlbums },
+    },
+  ]);
+  assert.deepEqual(
+    afterMultiEdit[0].logs.map((l) => l.album.musicbrainzReleaseGroupId),
+    ['rg-album-b', 'rg-album-c'],
+  );
+
+  // Test D: Reload persistence simulation (serialized snapshot + re-read never restores A)
+  const serializedSessions = JSON.parse(JSON.stringify(afterReplaceA)) as GymSessionRecord[];
+  const reloadedDec28 = serializedSessions.find((s) => s.sessionDate === '2026-12-28')!;
+  assert.equal(reloadedDec28.logs.length, 1);
+  assert.equal(reloadedDec28.logs[0].album.musicbrainzReleaseGroupId, 'rg-album-b');
+
+  // Test E: Offline queue compaction & replay drops earlier save_partial_progress for removed Album A
+  let queue: PendingMutation[] = [];
+  queue = reduceMutationQueue(queue, {
+    id: 'q-partial-a',
+    type: 'save_partial_progress',
+    sessionDate: '2026-12-28',
+    createdAt: '2026-12-28T09:00:00.000Z',
+    payload: {
+      album: inputA,
+      isPartial: true,
+      totalTracksSnapshot: 10,
+      tracks: [
+        {
+          trackKey: makeTrackKey(1, 1),
+          discNumber: 1,
+          trackNumber: 1,
+          trackTitle: 'Track 1',
+        },
+      ],
+    },
+  });
+  queue = reduceMutationQueue(queue, {
+    id: 'q-replace-b',
+    type: 'upsert_session',
+    sessionDate: '2026-12-28',
+    createdAt: '2026-12-28T10:00:00.000Z',
+    payload: {
+      mode: 'music',
+      albums: replaceAWithB.nextAlbums,
+    },
+  });
+  // Must compact away q-partial-a so A can never resurrect during sync replay
+  assert.equal(queue.length, 1);
+  assert.equal(queue[0].id, 'q-replace-b');
+  const replayed = applyPendingQueue([existingSingle], queue);
+  assert.deepEqual(
+    replayed[0].logs.map((l) => l.album.musicbrainzReleaseGroupId),
+    ['rg-album-b'],
+  );
+
+  // Test F: Replace existing Album A with partially logged Album B preserving B's selected tracks
+  const partialInputB = {
+    ...inputB,
+    isPartial: true,
+    totalTracksSnapshot: 12,
+    trackCompletions: [
+      {
+        trackKey: makeTrackKey(1, 1),
+        discNumber: 1,
+        trackNumber: 1,
+        trackTitle: 'Opening',
+        durationMs: 210000,
+      },
+      {
+        trackKey: makeTrackKey(1, 2),
+        discNumber: 1,
+        trackNumber: 2,
+        trackTitle: 'Second Cut',
+        durationMs: 195000,
+      },
+    ],
+  };
+  const replaceWithPartialB = reconcileTrackPanelSubmit({
+    existingSessionLogs: existingSingle.logs,
+    queuedAlbums: [],
+    submittedAlbum: partialInputB,
+  });
+  assert.equal(replaceWithPartialB.strategy, 'upsert_session');
+  assert.deepEqual(replaceWithPartialB.removedRgIds, ['rg-album-a']);
+  const afterPartialReplace = applyPendingQueue([existingSingle], [
+    {
+      id: 'partial-rep-1',
+      type: 'upsert_session',
+      sessionDate: '2026-12-28',
+      createdAt: '2026-12-28T11:00:00.000Z',
+      payload: { mode: 'music', albums: replaceWithPartialB.nextAlbums },
+    },
+  ]);
+  assert.equal(afterPartialReplace[0].logs.length, 1);
+  const replacedLog = afterPartialReplace[0].logs[0];
+  assert.equal(replacedLog.album.musicbrainzReleaseGroupId, 'rg-album-b');
+  assert.equal(replacedLog.isPartial, true);
+  assert.equal(replacedLog.totalTracksSnapshot, 12);
+  assert.deepEqual(
+    (replacedLog.trackCompletions ?? []).map((t) => t.trackKey),
+    ['d1:t1', 'd1:t2'],
+  );
+});
 

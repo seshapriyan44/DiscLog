@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { AlbumRecord } from '../types.ts';
 import type { AlbumLogStats } from '../lib/stats.ts';
 import { formatDisplayDate, formatMonthKeyShort } from '../lib/date.ts';
@@ -8,6 +8,13 @@ import {
   useCountUp,
 } from '../hooks/useCountUpOnce.ts';
 import { AlbumArtwork } from './AlbumArtwork.tsx';
+import { VinylAlbum } from './VinylAlbum.tsx';
+import {
+  AmbientSleeveBackdrop,
+  EditorialSectionHeader,
+  EmptySleeveState,
+  VinylPlatterStats,
+} from './ui/VinylPrimitives.tsx';
 
 interface StatisticsViewProps {
   stats: AlbumLogStats;
@@ -15,8 +22,16 @@ interface StatisticsViewProps {
 }
 
 export const StatisticsView: React.FC<StatisticsViewProps> = ({ stats, onOpenAlbum }) => {
-  const maxMonthlyVisits = Math.max(1, ...stats.monthly.map((m) => m.visits));
-  const maxMonthlyAlbums = Math.max(1, ...stats.monthly.map((m) => m.albumLogs));
+  const [hoveredMonthKey, setHoveredMonthKey] = useState<string | null>(null);
+  const [hoveredAlbumMonthKey, setHoveredAlbumMonthKey] = useState<string | null>(null);
+
+  const monthlyChronological = useMemo(
+    () => [...stats.monthly].slice(0, 12).reverse(),
+    [stats.monthly],
+  );
+
+  const maxMonthlyVisits = Math.max(1, ...monthlyChronological.map((m) => m.visits));
+  const maxMonthlyAlbums = Math.max(1, ...monthlyChronological.map((m) => m.albumLogs));
   const maxAlbumLogs = Math.max(1, ...stats.topAlbums.map((a) => a.logCount));
   const maxArtistLogs = Math.max(1, ...stats.topArtists.map((a) => a.logCount));
   const hasAnyData = stats.totalGymVisits > 0;
@@ -37,127 +52,198 @@ export const StatisticsView: React.FC<StatisticsViewProps> = ({ stats, onOpenAlb
 
   const musicPct =
     stats.totalGymVisits > 0 ? Math.round((stats.musicVisits / stats.totalGymVisits) * 100) : 0;
-  const nonePct = stats.totalGymVisits > 0 ? 100 - musicPct : 0;
+  const totalTrackedAlbums = stats.uniqueAlbums + stats.inProgressAlbumsCount;
+  const completionRatioPct =
+    totalTrackedAlbums > 0 ? Math.round((stats.uniqueAlbums / totalTrackedAlbums) * 100) : 0;
+
+  const topRecord = stats.topAlbums[0] ?? null;
+  const podiumAlbums = stats.topAlbums.slice(0, 3);
+  const runnerUpAlbums = stats.topAlbums.slice(3, 10);
+
+  // Map each top artist to their lead real album sleeve from stats.topAlbums
+  const artistLeadAlbumMap = useMemo(() => {
+    const map = new Map<string, AlbumRecord>();
+    for (const item of stats.topAlbums) {
+      const key = item.album.artistName.trim().toLowerCase();
+      if (!map.has(key)) {
+        map.set(key, item.album);
+      }
+    }
+    return map;
+  }, [stats.topAlbums]);
+
+  const activeHoveredVisitMonth =
+    monthlyChronological.find((m) => m.monthKey === hoveredMonthKey) ?? null;
+  const activeHoveredAlbumMonth =
+    monthlyChronological.find((m) => m.monthKey === hoveredAlbumMonthKey) ?? null;
 
   return (
     <div className="space-y-12 lg:space-y-16">
-      <header className="border-b border-[#F0EDE6]/[0.14] pb-7">
-        <p className="font-mono text-[11px] text-[#9B9991]">
-          Attendance &amp; listening ledger
-        </p>
-        <h1 className="mt-2 type-display text-[clamp(2.5rem,6vw,4.5rem)] font-extrabold leading-[0.94] text-[#F0EDE6]">
-          Statistics
-        </h1>
-        <p className="mt-3 max-w-xl text-sm text-[#9B9991]">
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[#F5F5F2]/[0.12] pb-6">
+        <div>
+          <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#B7F000]">
+            Archive ledger · Edition stats
+          </p>
+          <h1 className="mt-1.5 type-display text-[clamp(2.25rem,5.2vw,4rem)] font-medium leading-[0.98] text-[#F5F5F2]">
+            Listening <span className="type-editorial-italic text-[#B7F000]">Statistics</span>
+          </h1>
+        </div>
+        <p className="max-w-md text-xs leading-relaxed text-[#A1A1AA]">
           Totals, streaks, and repeat listening calculated directly from your logged visits. None
-          and partial sessions count toward gym attendance and streaks; only completed albums count
-          toward album logs.
+          and partial sessions count toward attendance; completed albums count toward album logs.
         </p>
       </header>
 
       {!hasAnyData ? (
-        <div className="border border-dashed border-[#F0EDE6]/[0.16] bg-[#121210]/60 px-6 py-20 text-center">
-          <p className="type-display text-2xl font-bold text-[#F0EDE6]">No data recorded yet</p>
-          <p className="mx-auto mt-2 max-w-sm text-sm text-[#9B9991]">
-            Start logging gym visits to reveal your attendance streaks, monthly rhythm, and most
-            played records.
-          </p>
-        </div>
+        <EmptySleeveState
+          title="No data recorded yet"
+          description="Start logging gym visits to reveal your attendance streaks, monthly rhythm, and most played records."
+        />
       ) : (
         <>
-          {/* Monumental Typographic Figures */}
-          <section aria-label="Core attendance numbers" className="border-b border-[#F0EDE6]/[0.14] pb-10">
-            <div className="grid grid-cols-2 gap-y-8 lg:grid-cols-4">
-              <div className="pr-6">
-                <p className="type-condensed text-xs font-semibold text-[#9B9991]">
-                  Total gym visits
-                </p>
-                <p className="mt-2 type-display text-[clamp(3rem,6vw,5rem)] font-extrabold leading-none text-[#F0EDE6] tabular-nums">
-                  {displayedVisits}
-                </p>
-              </div>
+          {/* Magazine Cover Spread: Giant Figures + 3-Ring LP Dial + #1 Featured Record */}
+          <section
+            aria-label="Core listening overview"
+            className="atmo-surface atmo-border relative overflow-hidden rounded-[2px] border p-6 sm:p-8"
+          >
+            {topRecord && (
+              <AmbientSleeveBackdrop
+                artworkUrl={topRecord.album.artworkUrl}
+                releaseGroupId={topRecord.album.musicbrainzReleaseGroupId}
+                releaseId={topRecord.album.musicbrainzReleaseId}
+              />
+            )}
 
-              <div className="pr-6 lg:border-l lg:border-[#F0EDE6]/[0.12] lg:pl-8">
-                <p className="type-condensed text-xs font-semibold text-[#9B9991]">
-                  Total album logs
-                </p>
-                <p className="mt-2 type-display text-[clamp(3rem,6vw,5rem)] font-extrabold leading-none text-[#F0EDE6] tabular-nums">
-                  {displayedLogs}
-                </p>
-              </div>
-
-              <div className="pr-6 lg:border-l lg:border-[#F0EDE6]/[0.12] lg:pl-8">
-                <p className="type-condensed text-xs font-semibold text-[#9B9991]">
-                  Current streak
-                </p>
-                <p className="mt-2 type-display text-[clamp(3rem,6vw,5rem)] font-extrabold leading-none text-[#C9F23D] tabular-nums">
-                  {displayedCurrentStreak}
-                  <span className="ml-1.5 font-mono text-xs font-normal text-[#9B9991]">
-                    {stats.currentStreak === 1 ? 'day' : 'days'}
-                  </span>
-                </p>
-                {stats.currentStreakStart && stats.currentStreakEnd && (
-                  <p className="mt-2 font-mono text-[10px] text-[#6C6B64] tabular-nums">
-                    {formatDisplayDate(stats.currentStreakStart, { includeYear: false })} –{' '}
-                    {formatDisplayDate(stats.currentStreakEnd, { includeYear: false })}
+            <div className="relative grid grid-cols-1 gap-9 lg:grid-cols-12 lg:items-center">
+              {/* Left: Monumental Typographic Figures */}
+              <div className="space-y-7 lg:col-span-5">
+                <div>
+                  <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#B7F000]">
+                    Total gym visits
                   </p>
-                )}
-              </div>
-
-              <div className="lg:border-l lg:border-[#F0EDE6]/[0.12] lg:pl-8">
-                <p className="type-condensed text-xs font-semibold text-[#9B9991]">
-                  Longest streak
-                </p>
-                <p className="mt-2 type-display text-[clamp(3rem,6vw,5rem)] font-extrabold leading-none text-[#F0EDE6] tabular-nums">
-                  {displayedLongestStreak}
-                  <span className="ml-1.5 font-mono text-xs font-normal text-[#9B9991]">
-                    {stats.longestStreak === 1 ? 'day' : 'days'}
-                  </span>
-                </p>
-                {stats.longestStreakStart && stats.longestStreakEnd && (
-                  <p className="mt-2 font-mono text-[10px] text-[#6C6B64] tabular-nums">
-                    {formatDisplayDate(stats.longestStreakStart, { includeYear: false })} –{' '}
-                    {formatDisplayDate(stats.longestStreakEnd, { includeYear: false })}
+                  <p className="mt-1 type-display text-[clamp(4rem,8vw,6.25rem)] font-medium leading-[0.88] text-[#F5F5F2] tabular-nums">
+                    {displayedVisits}
                   </p>
-                )}
-              </div>
-            </div>
+                </div>
 
-            {/* Flat Editorial Music vs None Proportion Band */}
-            <div className="mt-10 space-y-3 border-t border-[#F0EDE6]/[0.1] pt-6">
-              <div className="flex h-3 w-full overflow-hidden bg-[#1A1A17]">
-                {musicPct > 0 && (
-                  <div
-                    className="h-full bg-[#C9F23D] transition-all duration-300"
-                    style={{ width: `${musicPct}%` }}
-                  />
-                )}
-                {nonePct > 0 && (
-                  <div
-                    className="h-full bg-[#6C6B64] transition-all duration-300"
-                    style={{ width: `${nonePct}%` }}
-                  />
-                )}
+                <div className="grid grid-cols-3 gap-4 border-t border-[#F5F5F2]/[0.12] pt-5">
+                  <div>
+                    <p className="font-mono text-[9px] uppercase tracking-[0.1em] text-[#A1A1AA]">
+                      Album logs
+                    </p>
+                    <p className="mt-1 type-display text-3xl font-medium text-[#F5F5F2] tabular-nums">
+                      {displayedLogs}
+                    </p>
+                  </div>
+                  <div className="border-l border-[#F5F5F2]/[0.10] pl-4">
+                    <p className="font-mono text-[9px] uppercase tracking-[0.1em] text-[#A1A1AA]">
+                      Current streak
+                    </p>
+                    <p className="mt-1 type-display text-3xl font-medium text-[#B7F000] tabular-nums">
+                      {displayedCurrentStreak}
+                      <span className="ml-1 font-mono text-[10px] text-[#A1A1AA]">d</span>
+                    </p>
+                    {stats.currentStreakStart && stats.currentStreakEnd && (
+                      <p className="mt-1 font-mono text-[9px] text-[#71717A] tabular-nums">
+                        {formatDisplayDate(stats.currentStreakStart, { includeYear: false })}–
+                        {formatDisplayDate(stats.currentStreakEnd, { includeYear: false })}
+                      </p>
+                    )}
+                  </div>
+                  <div className="border-l border-[#F5F5F2]/[0.10] pl-4">
+                    <p className="font-mono text-[9px] uppercase tracking-[0.1em] text-[#A1A1AA]">
+                      Longest
+                    </p>
+                    <p className="mt-1 type-display text-3xl font-medium text-[#F5F5F2] tabular-nums">
+                      {displayedLongestStreak}
+                      <span className="ml-1 font-mono text-[10px] text-[#A1A1AA]">d</span>
+                    </p>
+                    {stats.longestStreakStart && stats.longestStreakEnd && (
+                      <p className="mt-1 font-mono text-[9px] text-[#71717A] tabular-nums">
+                        {formatDisplayDate(stats.longestStreakStart, { includeYear: false })}–
+                        {formatDisplayDate(stats.longestStreakEnd, { includeYear: false })}
+                      </p>
+                    )}
+                  </div>
+                </div>
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-4 font-mono text-xs tabular-nums">
-                <span className="inline-flex items-center gap-2 text-[#F0EDE6]">
-                  <span className="h-2 w-2 bg-[#C9F23D]" aria-hidden="true" />
-                  <span>
-                    {stats.musicVisits} with music ({musicPct}%)
-                  </span>
-                </span>
-                <span className="inline-flex items-center gap-2 text-[#9B9991]">
-                  <span className="h-2 w-2 bg-[#6C6B64]" aria-hidden="true" />
-                  <span>
-                    {stats.noneVisits} None sessions ({nonePct}%)
-                  </span>
-                </span>
+
+              {/* Center: Concentric LP Groove Dial */}
+              <div className="flex flex-col items-center gap-4 lg:col-span-3 lg:border-x lg:border-[#F5F5F2]/[0.10] lg:px-5">
+                <VinylPlatterStats
+                  musicPct={musicPct}
+                  repeatPct={stats.repeatStats.repeatRatePercent}
+                  completionRatioPct={completionRatioPct}
+                  size={186}
+                  centerLabel={`${musicPct}%`}
+                  centerSublabel="Music ratio"
+                  ariaLabel={`${musicPct}% visits with music, ${stats.repeatStats.repeatRatePercent}% repeat rate, ${completionRatioPct}% album completion ratio`}
+                />
+                <div className="grid w-full max-w-[220px] grid-cols-3 gap-2 text-center font-mono text-[10px] tabular-nums">
+                  <div>
+                    <span className="inline-block h-1.5 w-3 rounded-full bg-[#B7F000]" />
+                    <p className="mt-0.5 text-[#F5F5F2]">{musicPct}%</p>
+                    <p className="text-[8px] uppercase tracking-[0.06em] text-[#8B8B93]">Music</p>
+                  </div>
+                  <div>
+                    <span className="inline-block h-1.5 w-3 rounded-full bg-[#F5F5F2]" />
+                    <p className="mt-0.5 text-[#F5F5F2]">{stats.repeatStats.repeatRatePercent}%</p>
+                    <p className="text-[8px] uppercase tracking-[0.06em] text-[#8B8B93]">Repeat</p>
+                  </div>
+                  <div>
+                    <span
+                      className="inline-block h-1.5 w-3 rounded-full"
+                      style={{ backgroundColor: 'var(--atmo-accent, #A1A1AA)' }}
+                    />
+                    <p className="mt-0.5 text-[#F5F5F2]">{completionRatioPct}%</p>
+                    <p className="text-[8px] uppercase tracking-[0.06em] text-[#8B8B93]">Done</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right: #1 Most Played Featured Vinyl */}
+              <div className="lg:col-span-4 lg:pl-2">
+                {topRecord ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpenAlbum(topRecord.album)}
+                    className="vinyl-card group flex w-full flex-col items-start gap-4 text-left sm:flex-row sm:items-center lg:flex-col lg:items-start"
+                  >
+                    <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#B7F000] tabular-nums">
+                      #01 Heavy rotation · ×{topRecord.logCount}
+                    </p>
+                    <div className="w-44 shrink-0 pr-[28%] sm:w-48 lg:w-52">
+                      <VinylAlbum
+                        key={topRecord.album.musicbrainzReleaseGroupId}
+                        title={topRecord.album.title}
+                        artistName={topRecord.album.artistName}
+                        artworkUrl={topRecord.album.artworkUrl}
+                        releaseGroupId={topRecord.album.musicbrainzReleaseGroupId}
+                        releaseId={topRecord.album.musicbrainzReleaseId}
+                        size="md"
+                        variant="card"
+                        revealed={false}
+                        spinning
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="type-display text-2xl font-medium leading-tight text-[#F5F5F2] transition-colors group-hover:text-[#B7F000]">
+                        {topRecord.album.title}
+                      </p>
+                      <p className="mt-0.5 text-sm text-[#D4D4D8]">
+                        {topRecord.album.artistName}
+                      </p>
+                    </div>
+                  </button>
+                ) : (
+                  <p className="text-sm text-[#A1A1AA]">No completed albums yet.</p>
+                )}
               </div>
             </div>
           </section>
 
-          {/* Listening Habits Ruled Strip */}
-          <section className="grid grid-cols-2 gap-y-6 border-b border-[#F0EDE6]/[0.14] pb-9 sm:grid-cols-3 lg:grid-cols-6">
+          {/* Editorial Habit Figures (whitespace + single bottom hairline, zero boxed columns) */}
+          <section className="grid grid-cols-2 gap-x-8 gap-y-7 border-b border-[#F5F5F2]/[0.12] pb-9 sm:grid-cols-3 lg:grid-cols-6">
             {[
               { label: 'Unique albums', value: displayedUniqueAlbums, note: 'Completed records' },
               { label: 'Unique artists', value: displayedUniqueArtists, note: 'Distinct creators' },
@@ -167,183 +253,293 @@ export const StatisticsView: React.FC<StatisticsViewProps> = ({ stats, onOpenAlb
                 note:
                   stats.partialSessionCount > 0
                     ? `${stats.totalTracksLogged} tracks logged`
-                    : 'No unfinished albums',
+                    : 'All finished',
               },
               {
                 label: 'Repeat rate',
                 value: `${stats.repeatStats.repeatRatePercent}%`,
-                note: `${stats.repeatStats.albumsLoggedMultiple} logged 2+ times`,
+                note: `${stats.repeatStats.albumsLoggedMultiple} spun 2+ times`,
               },
               {
-                label: 'Avg logs / album',
+                label: 'Avg logs / LP',
                 value: stats.repeatStats.avgLogsPerUniqueAlbum,
                 note: `${stats.repeatStats.totalRepeatLogs} repeat logs`,
               },
               {
                 label: 'Albums / visit',
                 value: stats.repeatStats.avgAlbumsPerMusicVisit,
-                note: `${stats.repeatStats.albumsLoggedThreePlus} logged 3+ times`,
+                note: `${stats.musicVisits} music visits`,
               },
-            ].map((item, idx) => (
-              <div
-                key={item.label}
-                className={`pr-4 ${idx > 0 ? 'lg:border-l lg:border-[#F0EDE6]/[0.1] lg:pl-6' : ''}`}
-              >
-                <p className="type-condensed text-xs font-semibold text-[#9B9991]">{item.label}</p>
-                <p className="mt-1.5 type-display text-3xl font-extrabold text-[#F0EDE6] tabular-nums">
+            ].map((item) => (
+              <div key={item.label}>
+                <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#A1A1AA]">
+                  {item.label}
+                </p>
+                <p className="mt-1.5 type-display text-4xl font-medium leading-none text-[#F5F5F2] tabular-nums">
                   {item.value}
                 </p>
-                <p className="mt-1 font-mono text-[10px] text-[#6C6B64] tabular-nums">
+                <p className="mt-1.5 font-mono text-[10px] text-[#71717A] tabular-nums">
                   {item.note}
                 </p>
               </div>
             ))}
           </section>
 
-          {/* Restrained Monthly Bar Comparisons */}
-          <div className="grid grid-cols-1 gap-12 lg:grid-cols-2 lg:gap-0">
-            <section className="lg:pr-10">
-              <div className="mb-5 flex items-end justify-between border-b border-[#F0EDE6]/[0.12] pb-3.5">
-                <h2 className="type-display text-xl font-bold text-[#F0EDE6]">
-                  Monthly gym attendance
-                </h2>
-                <div className="flex items-center gap-3 font-mono text-[10px] text-[#9B9991]">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2 w-2 bg-[#C9F23D]" aria-hidden="true" />
-                    Music
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2 w-2 bg-[#6C6B64]" aria-hidden="true" />
-                    None
-                  </span>
+          {/* Interactive Vertical Column Monthly Charts */}
+          <div className="grid grid-cols-1 gap-10 lg:grid-cols-2">
+            {/* Monthly Attendance Stacked Vertical Columns */}
+            <section className="rounded-[2px] border border-[#F5F5F2]/[0.10] bg-[#131313] p-5 sm:p-6">
+              <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#8B8B93]">
+                    Monthly rhythm
+                  </p>
+                  <h2 className="mt-0.5 type-display text-2xl font-medium text-[#F5F5F2]">
+                    Attendance
+                  </h2>
+                </div>
+                <div className="font-mono text-[11px] tabular-nums">
+                  {activeHoveredVisitMonth ? (
+                    <span className="text-[#B7F000]">
+                      {formatMonthKeyShort(activeHoveredVisitMonth.monthKey)} ·{' '}
+                      {activeHoveredVisitMonth.visits} ({activeHoveredVisitMonth.musicVisits} music
+                      / {activeHoveredVisitMonth.noneVisits} none)
+                    </span>
+                  ) : (
+                    <div className="flex items-center gap-3 text-[10px] text-[#A1A1AA]">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2 w-2 rounded-full bg-[#B7F000]" />
+                        Music
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2 w-2 rounded-full bg-[#71717A]" />
+                        None
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
 
-              <div className="space-y-4">
-                {stats.monthly.slice(0, 12).map((row) => {
-                  const mPct = (row.musicVisits / maxMonthlyVisits) * 100;
-                  const nPct = (row.noneVisits / maxMonthlyVisits) * 100;
+              <div className="flex h-52 items-end gap-2 border-b border-[#F5F5F2]/[0.14] pb-1 sm:gap-3">
+                {monthlyChronological.map((row) => {
+                  const totalH = Math.max(4, Math.round((row.visits / maxMonthlyVisits) * 100));
+                  const musicShare = row.visits > 0 ? (row.musicVisits / row.visits) * 100 : 0;
+                  const noneShare = row.visits > 0 ? (row.noneVisits / row.visits) * 100 : 0;
+                  const isActive = hoveredMonthKey === row.monthKey;
+
                   return (
-                    <div key={row.monthKey} className="space-y-1.5">
-                      <div className="flex items-baseline justify-between text-xs">
-                        <span className="font-display font-semibold text-[#F0EDE6]">
-                          {formatMonthKeyShort(row.monthKey)}
-                        </span>
-                        <span className="font-mono text-[11px] text-[#9B9991] tabular-nums">
-                          {row.visits} ({row.musicVisits}/{row.noneVisits})
-                        </span>
-                      </div>
-                      <div className="flex h-2 w-full bg-[#1A1A17]">
-                        {mPct > 0 && (
-                          <div className="h-full bg-[#C9F23D]" style={{ width: `${mPct}%` }} />
+                    <button
+                      key={row.monthKey}
+                      type="button"
+                      onMouseEnter={() => setHoveredMonthKey(row.monthKey)}
+                      onMouseLeave={() => setHoveredMonthKey(null)}
+                      onFocus={() => setHoveredMonthKey(row.monthKey)}
+                      onBlur={() => setHoveredMonthKey(null)}
+                      className="group flex h-full flex-1 flex-col items-center justify-end gap-1.5 focus:outline-none"
+                      aria-label={`${formatMonthKeyShort(row.monthKey)}: ${row.visits} visits`}
+                    >
+                      <span
+                        className={`font-mono text-[10px] tabular-nums transition-opacity ${
+                          isActive ? 'text-[#B7F000] opacity-100' : 'text-[#8B8B93] opacity-75'
+                        }`}
+                      >
+                        {row.visits}
+                      </span>
+                      <div
+                        className={`column-rise flex w-full max-w-[34px] flex-col justify-end overflow-hidden rounded-t-[2px] transition-opacity ${
+                          hoveredMonthKey && !isActive ? 'opacity-45' : 'opacity-100'
+                        }`}
+                        style={{ height: `${totalH}%` }}
+                      >
+                        {noneShare > 0 && (
+                          <div className="w-full bg-[#71717A]" style={{ height: `${noneShare}%` }} />
                         )}
-                        {nPct > 0 && (
-                          <div className="h-full bg-[#6C6B64]" style={{ width: `${nPct}%` }} />
+                        {musicShare > 0 && (
+                          <div className="w-full bg-[#B7F000]" style={{ height: `${musicShare}%` }} />
                         )}
                       </div>
-                    </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mt-2.5 flex gap-2 sm:gap-3">
+                {monthlyChronological.map((row, idx) => {
+                  const [yr, mo] = row.monthKey.split('-');
+                  const prevYr = idx > 0 ? monthlyChronological[idx - 1].monthKey.split('-')[0] : yr;
+                  const showYr = idx === 0 || yr !== prevYr || mo === '01';
+                  const shortMo = formatMonthKeyShort(row.monthKey).split(' ')[0];
+                  return (
+                    <span
+                      key={row.monthKey}
+                      className="flex-1 truncate text-center font-mono text-[9px] text-[#8B8B93]"
+                    >
+                      {showYr ? `${shortMo} '${yr.slice(2)}` : shortMo}
+                    </span>
                   );
                 })}
               </div>
             </section>
 
-            <section className="lg:border-l lg:border-[#F0EDE6]/[0.12] lg:pl-10">
-              <div className="mb-5 border-b border-[#F0EDE6]/[0.12] pb-3.5">
-                <h2 className="type-display text-xl font-bold text-[#F0EDE6]">
-                  Monthly album logs
-                </h2>
+            {/* Monthly Album Logs Vertical Columns */}
+            <section className="rounded-[2px] border border-[#F5F5F2]/[0.10] bg-[#131313] p-5 sm:p-6">
+              <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#8B8B93]">
+                    Completed spins
+                  </p>
+                  <h2 className="mt-0.5 type-display text-2xl font-medium text-[#F5F5F2]">
+                    Album logs
+                  </h2>
+                </div>
+                <span className="font-mono text-[11px] text-[#B7F000] tabular-nums">
+                  {activeHoveredAlbumMonth
+                    ? `${formatMonthKeyShort(activeHoveredAlbumMonth.monthKey)} · ${activeHoveredAlbumMonth.albumLogs} ${activeHoveredAlbumMonth.albumLogs === 1 ? 'log' : 'logs'}`
+                    : `${stats.totalAlbumLogs} total`}
+                </span>
               </div>
 
-              <div className="space-y-4">
-                {stats.monthly.slice(0, 12).map((row) => {
-                  const pct = (row.albumLogs / maxMonthlyAlbums) * 100;
+              <div className="flex h-52 items-end gap-2 border-b border-[#F5F5F2]/[0.14] pb-1 sm:gap-3">
+                {monthlyChronological.map((row) => {
+                  const pct = row.albumLogs > 0 ? Math.max(6, Math.round((row.albumLogs / maxMonthlyAlbums) * 100)) : 2;
+                  const isActive = hoveredAlbumMonthKey === row.monthKey;
+
                   return (
-                    <div key={row.monthKey} className="space-y-1.5">
-                      <div className="flex items-baseline justify-between text-xs">
-                        <span className="font-display font-semibold text-[#F0EDE6]">
-                          {formatMonthKeyShort(row.monthKey)}
-                        </span>
-                        <span className="font-mono text-[11px] text-[#9B9991] tabular-nums">
-                          {row.albumLogs} {row.albumLogs === 1 ? 'log' : 'logs'}
-                        </span>
-                      </div>
-                      <div className="h-2 w-full bg-[#1A1A17]">
-                        {pct > 0 && (
-                          <div className="h-full bg-[#F0EDE6]" style={{ width: `${pct}%` }} />
-                        )}
-                      </div>
-                    </div>
+                    <button
+                      key={row.monthKey}
+                      type="button"
+                      onMouseEnter={() => setHoveredAlbumMonthKey(row.monthKey)}
+                      onMouseLeave={() => setHoveredAlbumMonthKey(null)}
+                      onFocus={() => setHoveredAlbumMonthKey(row.monthKey)}
+                      onBlur={() => setHoveredAlbumMonthKey(null)}
+                      className="flex h-full flex-1 flex-col items-center justify-end gap-1.5 focus:outline-none"
+                      aria-label={`${formatMonthKeyShort(row.monthKey)}: ${row.albumLogs} album logs`}
+                    >
+                      <span
+                        className={`font-mono text-[10px] tabular-nums ${
+                          isActive ? 'text-[#F5F5F2]' : 'text-[#8B8B93]'
+                        }`}
+                      >
+                        {row.albumLogs}
+                      </span>
+                      <div
+                        className={`column-rise w-full max-w-[34px] rounded-t-[2px] transition-opacity ${
+                          row.albumLogs > 0 ? 'bg-[#F5F5F2]/85' : 'bg-[#F5F5F2]/12'
+                        } ${hoveredAlbumMonthKey && !isActive ? 'opacity-40' : 'opacity-100'}`}
+                        style={{ height: `${pct}%` }}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mt-2.5 flex gap-2 sm:gap-3">
+                {monthlyChronological.map((row, idx) => {
+                  const [yr, mo] = row.monthKey.split('-');
+                  const prevYr = idx > 0 ? monthlyChronological[idx - 1].monthKey.split('-')[0] : yr;
+                  const showYr = idx === 0 || yr !== prevYr || mo === '01';
+                  const shortMo = formatMonthKeyShort(row.monthKey).split(' ')[0];
+                  return (
+                    <span
+                      key={row.monthKey}
+                      className="flex-1 truncate text-center font-mono text-[9px] text-[#8B8B93]"
+                    >
+                      {showYr ? `${shortMo} '${yr.slice(2)}` : shortMo}
+                    </span>
                   );
                 })}
               </div>
             </section>
           </div>
 
-          {/* Yearly Breakdown Ledger */}
-          <section className="space-y-4">
-            <h2 className="type-display text-2xl font-bold text-[#F0EDE6]">Yearly ledger</h2>
-            <div className="overflow-x-auto border-y border-[#F0EDE6]/[0.14]">
-              <table className="w-full min-w-[440px] text-left text-sm">
-                <thead className="border-b border-[#F0EDE6]/[0.12] font-mono text-[11px] text-[#9B9991]">
-                  <tr>
-                    <th className="py-3 pr-4 font-normal">Year</th>
-                    <th className="px-4 py-3 text-right font-normal">Visits</th>
-                    <th className="px-4 py-3 text-right font-normal">Music</th>
-                    <th className="px-4 py-3 text-right font-normal">None</th>
-                    <th className="py-3 pl-4 text-right font-normal">Album logs</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#F0EDE6]/[0.08]">
-                  {stats.yearly.map((row) => (
-                    <tr key={row.year} className="transition-colors hover:bg-[#121210]">
-                      <td className="py-3.5 pr-4 font-display text-base font-bold text-[#F0EDE6] tabular-nums">
-                        {row.year}
-                      </td>
-                      <td className="px-4 py-3.5 text-right font-mono text-[#F0EDE6] tabular-nums">
-                        {row.visits}
-                      </td>
-                      <td className="px-4 py-3.5 text-right font-mono text-[#C9F23D] tabular-nums">
-                        {row.musicVisits}
-                      </td>
-                      <td className="px-4 py-3.5 text-right font-mono text-[#9B9991] tabular-nums">
-                        {row.noneVisits}
-                      </td>
-                      <td className="py-3.5 pl-4 text-right font-mono text-[#F0EDE6] tabular-nums">
-                        {row.albumLogs}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
+          {/* Top Podium Gallery (#01-#03 big sleeves + emerging vinyls) */}
+          {podiumAlbums.length > 0 && (
+            <section className="space-y-6">
+              <EditorialSectionHeader
+                kicker="Heavy rotation"
+                title="Most played sleeves"
+              />
 
-          {/* Ranked Archive Lists */}
+              <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
+                {podiumAlbums.map((item, idx) => (
+                  <button
+                    key={item.album.musicbrainzReleaseGroupId}
+                    type="button"
+                    onClick={() => onOpenAlbum(item.album)}
+                    className="vinyl-card atmo-surface group flex flex-col rounded-[2px] border border-[#F5F5F2]/[0.11] p-5 text-left transition-colors hover:border-[#B7F000]/55"
+                  >
+                    <div className="mb-4 flex items-baseline justify-between">
+                      <span
+                        className={`font-mono text-xs tracking-[0.12em] tabular-nums ${
+                          idx === 0 ? 'text-[#B7F000]' : 'text-[#8B8B93]'
+                        }`}
+                      >
+                        #{String(idx + 1).padStart(2, '0')}
+                      </span>
+                      <span className="type-display text-3xl font-medium leading-none text-[#F5F5F2] tabular-nums">
+                        {item.logCount}
+                        <span className="ml-1 font-mono text-[10px] font-normal text-[#8B8B93]">
+                          {item.logCount === 1 ? 'log' : 'logs'}
+                        </span>
+                      </span>
+                    </div>
+
+                    <div className="mx-auto w-full max-w-[236px] py-2 pl-1 pr-[28%]">
+                      <VinylAlbum
+                        key={item.album.musicbrainzReleaseGroupId}
+                        title={item.album.title}
+                        artistName={item.album.artistName}
+                        artworkUrl={item.album.artworkUrl}
+                        releaseGroupId={item.album.musicbrainzReleaseGroupId}
+                        releaseId={item.album.musicbrainzReleaseId}
+                        size="md"
+                        variant="card"
+                        revealed={false}
+                        spinning
+                      />
+                    </div>
+
+                    <div className="mt-5 min-w-0">
+                      <p className="truncate type-display text-xl font-medium text-[#F5F5F2] transition-colors group-hover:text-[#B7F000]">
+                        {item.album.title}
+                      </p>
+                      <p className="mt-0.5 truncate text-xs text-[#A1A1AA]">
+                        {item.album.artistName}
+                      </p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Runner-up Records + Top Artists with Lead Sleeves */}
           <div className="grid grid-cols-1 gap-12 lg:grid-cols-2 lg:gap-0">
             <section className="lg:pr-10">
-              <div className="mb-4 border-b border-[#F0EDE6]/[0.12] pb-3.5">
-                <h2 className="type-display text-2xl font-bold text-[#F0EDE6]">
-                  Most logged albums
-                </h2>
-              </div>
-              {stats.topAlbums.length === 0 ? (
-                <p className="py-4 text-sm text-[#9B9991]">No albums logged yet.</p>
+              <EditorialSectionHeader
+                title={runnerUpAlbums.length > 0 ? 'Also on rotation' : 'Complete rankings'}
+                className="mb-4"
+              />
+              {runnerUpAlbums.length === 0 ? (
+                <p className="py-4 text-sm text-[#A1A1AA]">
+                  Log more unique albums to fill out the full Top 10 archive ledger.
+                </p>
               ) : (
-                <ol className="divide-y divide-[#F0EDE6]/[0.08]">
-                  {stats.topAlbums.slice(0, 10).map((item, idx) => {
+                <ol className="divide-y divide-[#F5F5F2]/[0.07]">
+                  {runnerUpAlbums.map((item, idx) => {
                     const pct = Math.max(6, Math.round((item.logCount / maxAlbumLogs) * 100));
                     return (
                       <li key={item.album.musicbrainzReleaseGroupId}>
                         <button
                           type="button"
                           onClick={() => onOpenAlbum(item.album)}
-                          className="group flex min-h-[72px] w-full items-center justify-between gap-4 py-3 text-left transition-colors hover:bg-[#121210] px-2 -mx-2"
+                          className="group -mx-2 flex min-h-[72px] w-full items-center justify-between gap-4 px-2 py-3 text-left transition-colors hover:bg-[#141414]"
                         >
                           <div className="flex min-w-0 flex-1 items-center gap-3.5">
-                            <span className="w-6 font-mono text-xs text-[#6C6B64] tabular-nums">
-                              {String(idx + 1).padStart(2, '0')}
+                            <span className="w-6 font-mono text-xs text-[#71717A] tabular-nums">
+                              {String(idx + 4).padStart(2, '0')}
                             </span>
-                            <div className="w-11 shrink-0">
+                            <div className="w-12 shrink-0">
                               <AlbumArtwork
                                 title={item.album.title}
                                 artistName={item.album.artistName}
@@ -354,21 +550,21 @@ export const StatisticsView: React.FC<StatisticsViewProps> = ({ stats, onOpenAlb
                               />
                             </div>
                             <div className="min-w-0 flex-1">
-                              <p className="truncate font-display text-sm font-bold text-[#F0EDE6] transition-colors group-hover:text-[#C9F23D]">
+                              <p className="truncate type-display text-base font-medium text-[#F5F5F2] transition-colors group-hover:text-[#B7F000]">
                                 {item.album.title}
                               </p>
-                              <p className="truncate text-xs text-[#9B9991]">
+                              <p className="truncate text-xs text-[#A1A1AA]">
                                 {item.album.artistName}
                               </p>
-                              <div className="mt-1.5 h-[2px] w-full bg-[#F0EDE6]/[0.08]">
+                              <div className="mt-1.5 h-[2px] w-full overflow-hidden rounded-full bg-[#F5F5F2]/[0.08]">
                                 <div
-                                  className="h-full bg-[#C9F23D]"
+                                  className="bar-reveal h-full rounded-full bg-[#B7F000]"
                                   style={{ width: `${pct}%` }}
                                 />
                               </div>
                             </div>
                           </div>
-                          <span className="shrink-0 pl-2 type-display text-xl font-extrabold text-[#F0EDE6] tabular-nums">
+                          <span className="shrink-0 pl-2 type-display text-2xl font-medium text-[#F5F5F2] tabular-nums">
                             {item.logCount}
                           </span>
                         </button>
@@ -379,44 +575,61 @@ export const StatisticsView: React.FC<StatisticsViewProps> = ({ stats, onOpenAlb
               )}
             </section>
 
-            <section className="lg:border-l lg:border-[#F0EDE6]/[0.12] lg:pl-10">
-              <div className="mb-4 border-b border-[#F0EDE6]/[0.12] pb-3.5">
-                <h2 className="type-display text-2xl font-bold text-[#F0EDE6]">
-                  Most logged artists
-                </h2>
-              </div>
+            <section className="lg:border-l lg:border-[#F5F5F2]/[0.10] lg:pl-10">
+              <EditorialSectionHeader title="Most logged artists" className="mb-4" />
               {stats.topArtists.length === 0 ? (
-                <p className="py-4 text-sm text-[#9B9991]">No artists logged yet.</p>
+                <p className="py-4 text-sm text-[#A1A1AA]">No artists logged yet.</p>
               ) : (
-                <ol className="divide-y divide-[#F0EDE6]/[0.08]">
+                <ol className="divide-y divide-[#F5F5F2]/[0.07]">
                   {stats.topArtists.slice(0, 10).map((artist, idx) => {
                     const pct = Math.max(6, Math.round((artist.logCount / maxArtistLogs) * 100));
+                    const leadAlbum = artistLeadAlbumMap.get(
+                      artist.artistName.trim().toLowerCase(),
+                    );
                     return (
                       <li
                         key={artist.artistName}
-                        className="flex min-h-[66px] items-center justify-between gap-4 py-3"
+                        className="flex min-h-[72px] items-center justify-between gap-4 py-3"
                       >
                         <div className="flex min-w-0 flex-1 items-center gap-3.5">
-                          <span className="w-6 font-mono text-xs text-[#6C6B64] tabular-nums">
+                          <span className="w-6 font-mono text-xs text-[#71717A] tabular-nums">
                             {String(idx + 1).padStart(2, '0')}
                           </span>
+                          {leadAlbum && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenAlbum(leadAlbum)}
+                              className="w-11 shrink-0 transition-transform hover:scale-105"
+                              title={`Open ${leadAlbum.title}`}
+                            >
+                              <AlbumArtwork
+                                title={leadAlbum.title}
+                                artistName={leadAlbum.artistName}
+                                artworkUrl={leadAlbum.artworkUrl}
+                                releaseGroupId={leadAlbum.musicbrainzReleaseGroupId}
+                                releaseId={leadAlbum.musicbrainzReleaseId}
+                                size="xs"
+                                className="rounded-[2px] border-[#F5F5F2]/[0.15]"
+                              />
+                            </button>
+                          )}
                           <div className="min-w-0 flex-1">
-                            <p className="truncate font-display text-base font-bold text-[#F0EDE6]">
+                            <p className="truncate type-display text-base font-medium text-[#F5F5F2]">
                               {artist.artistName}
                             </p>
-                            <p className="font-mono text-[10px] text-[#9B9991] tabular-nums">
+                            <p className="font-mono text-[10px] text-[#A1A1AA] tabular-nums">
                               {artist.uniqueAlbums} unique{' '}
                               {artist.uniqueAlbums === 1 ? 'record' : 'records'}
                             </p>
-                            <div className="mt-1.5 h-[2px] w-full bg-[#F0EDE6]/[0.08]">
+                            <div className="mt-1.5 h-[2px] w-full overflow-hidden rounded-full bg-[#F5F5F2]/[0.08]">
                               <div
-                                className="h-full bg-[#F0EDE6]"
+                                className="bar-reveal h-full rounded-full bg-[#F5F5F2]/80"
                                 style={{ width: `${pct}%` }}
                               />
                             </div>
                           </div>
                         </div>
-                        <span className="shrink-0 pl-2 type-display text-xl font-extrabold text-[#F0EDE6] tabular-nums">
+                        <span className="shrink-0 pl-2 type-display text-2xl font-medium text-[#F5F5F2] tabular-nums">
                           {artist.logCount}
                         </span>
                       </li>
@@ -426,6 +639,61 @@ export const StatisticsView: React.FC<StatisticsViewProps> = ({ stats, onOpenAlb
               )}
             </section>
           </div>
+
+          {/* Yearly Ledger with Inline Ratio Bars */}
+          <section className="space-y-4">
+            <EditorialSectionHeader kicker="Annual archive" title="Yearly ledger" />
+            <div className="overflow-x-auto border-b border-[#F5F5F2]/[0.12]">
+              <table className="w-full min-w-[520px] text-left text-sm">
+                <thead className="border-b border-[#F5F5F2]/[0.10] font-mono text-[10px] uppercase tracking-[0.1em] text-[#A1A1AA]">
+                  <tr>
+                    <th className="py-3 pr-4 font-normal">Year</th>
+                    <th className="px-4 py-3 font-normal">Mix (Music / None)</th>
+                    <th className="px-4 py-3 text-right font-normal">Visits</th>
+                    <th className="px-4 py-3 text-right font-normal">Music</th>
+                    <th className="px-4 py-3 text-right font-normal">None</th>
+                    <th className="py-3 pl-4 text-right font-normal">Album logs</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F5F5F2]/[0.07]">
+                  {stats.yearly.map((row) => {
+                    const mRatio = row.visits > 0 ? Math.round((row.musicVisits / row.visits) * 100) : 0;
+                    return (
+                      <tr key={row.year} className="transition-colors hover:bg-[#131313]">
+                        <td className="py-3.5 pr-4 type-display text-lg font-medium text-[#F5F5F2] tabular-nums">
+                          {row.year}
+                        </td>
+                        <td className="w-40 px-4 py-3.5">
+                          <div className="flex h-2 w-full overflow-hidden rounded-full bg-[#F5F5F2]/[0.08]">
+                            <div
+                              className="h-full bg-[#B7F000]"
+                              style={{ width: `${mRatio}%` }}
+                            />
+                            <div
+                              className="h-full bg-[#71717A]"
+                              style={{ width: `${Math.max(0, 100 - mRatio)}%` }}
+                            />
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5 text-right font-mono text-[#F5F5F2] tabular-nums">
+                          {row.visits}
+                        </td>
+                        <td className="px-4 py-3.5 text-right font-mono text-[#B7F000] tabular-nums">
+                          {row.musicVisits}
+                        </td>
+                        <td className="px-4 py-3.5 text-right font-mono text-[#A1A1AA] tabular-nums">
+                          {row.noneVisits}
+                        </td>
+                        <td className="py-3.5 pl-4 text-right font-mono text-[#F5F5F2] tabular-nums">
+                          {row.albumLogs}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
         </>
       )}
     </div>

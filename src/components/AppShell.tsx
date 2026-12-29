@@ -31,12 +31,14 @@ interface AppShellProps {
 
 const DESKTOP_NAV: Array<{
   id: Exclude<AppView, 'album' | 'log'>;
+  index: string;
   label: string;
+  icon: React.FC<{ className?: string; strokeWidth?: number }>;
 }> = [
-  { id: 'home', label: 'Home' },
-  { id: 'diary', label: 'Album Diary' },
-  { id: 'calendar', label: 'Calendar' },
-  { id: 'stats', label: 'Statistics' },
+  { id: 'home', index: '01', label: 'Home', icon: Home },
+  { id: 'diary', index: '02', label: 'Collection', icon: Disc3 },
+  { id: 'calendar', index: '03', label: 'Journal', icon: CalendarDays },
+  { id: 'stats', index: '04', label: 'Statistics', icon: BarChart3 },
 ];
 
 const MOBILE_NAV: Array<{
@@ -45,9 +47,9 @@ const MOBILE_NAV: Array<{
   icon: React.FC<{ className?: string; strokeWidth?: number }>;
 }> = [
   { id: 'home', label: 'Home', icon: Home },
-  { id: 'diary', label: 'Diary', icon: Disc3 },
+  { id: 'diary', label: 'Crate', icon: Disc3 },
   { id: 'log', label: 'Log', icon: Plus },
-  { id: 'calendar', label: 'Calendar', icon: CalendarDays },
+  { id: 'calendar', label: 'Journal', icon: CalendarDays },
   { id: 'stats', label: 'Stats', icon: BarChart3 },
 ];
 
@@ -71,28 +73,58 @@ export const AppShell: React.FC<AppShellProps> = ({
     : profile?.displayName || userEmail.split('@')[0] || 'Account';
 
   return (
-    <div className="flex min-h-dvh flex-col bg-[#0B0B0A] text-[#F0EDE6]">
-      {/* Desktop Editorial Masthead Bar — 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-30 hidden border-b border-[#F0EDE6]/[0.12] bg-[#0B0B0A]/95 lg:block">
-        <div className="mx-auto flex h-[64px] max-w-[1380px] items-center justify-between gap-8 px-8 xl:px-12">
-          {/* Zone 1: Brand Wordmark */}
+    <div className="flex min-h-dvh bg-[#090909] text-[#F5F5F2]">
+      {/* Desktop Listening-Room Archive Rail (Fixed Left Sidebar) */}
+      <aside className="sticky top-0 z-30 hidden h-dvh w-[238px] shrink-0 flex-col justify-between border-r border-[#F5F5F2]/[0.10] bg-[#0C0C0C] px-5 py-7 lg:flex">
+        <div className="space-y-8">
+          {/* Brand Wordmark */}
           <button
             type="button"
             onClick={() => onNavigate('home')}
-            className="group flex items-center gap-2.5 text-left whitespace-nowrap shrink-0"
+            aria-label="DiscLog home"
+            className="group flex w-full items-center gap-2.5 text-left transition-opacity hover:opacity-90"
           >
-            <Disc3
-              className="h-5 w-5 text-[#C9F23D] transition-transform duration-500 ease-out group-hover:rotate-90"
-              strokeWidth={2}
-            />
-            <span className="type-display text-[21px] font-extrabold text-[#F0EDE6]">
+            <svg
+              width="34"
+              height="34"
+              viewBox="0 0 512 512"
+              aria-hidden="true"
+              className="h-[34px] w-[34px] shrink-0"
+            >
+              <circle cx="256" cy="256" r="248" fill="#121210" />
+              <circle cx="256" cy="256" r="245.5" fill="none" stroke="#2D2C28" strokeWidth="5" />
+              <circle cx="256" cy="256" r="209" fill="none" stroke="#262521" strokeWidth="12.4" />
+              <circle cx="256" cy="256" r="164.5" fill="none" stroke="#36352F" strokeWidth="6.2" />
+              <circle cx="256" cy="256" r="114.5" fill="none" stroke="#C9F23D" strokeWidth="17.8" />
+              <circle cx="256" cy="256" r="43.6" fill="#C9F23D" />
+              <circle cx="256" cy="256" r="13.7" fill="#0B0B0A" />
+            </svg>
+            <span className="font-sans text-[22px] font-bold leading-none tracking-[-0.03em] text-[#F5F5F2]">
               DiscLog
             </span>
           </button>
 
-          {/* Zone 2: Condensed Grotesk Text Navigation */}
-          <nav className="flex items-center gap-8" aria-label="Main navigation">
+          {/* Primary Action */}
+          <button
+            type="button"
+            onClick={() => onNavigate('log')}
+            className={`type-ui press-tactile flex h-[46px] w-full items-center justify-center gap-2 rounded-[2px] px-4 text-[13px] font-semibold transition-colors ${
+              activeView === 'log'
+                ? 'bg-[#C8F533] text-[#090909]'
+                : 'bg-[#B7F000] text-[#090909] hover:bg-[#C8F533]'
+            }`}
+          >
+            <Plus className="h-4 w-4" strokeWidth={2.5} />
+            <span>Log Visit</span>
+          </button>
+
+          {/* Indexed Vertical Navigation */}
+          <nav className="space-y-1" aria-label="Main navigation">
+            <p className="mb-3 px-2 font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
+              Gym Ledger
+            </p>
             {DESKTOP_NAV.map((item) => {
+              const Icon = item.icon;
               const active = effectiveNav === item.id;
               return (
                 <button
@@ -100,204 +132,214 @@ export const AppShell: React.FC<AppShellProps> = ({
                   type="button"
                   onClick={() => onNavigate(item.id)}
                   aria-current={active ? 'page' : undefined}
-                  className={`type-condensed relative flex h-[64px] items-center text-[15px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                    active ? 'text-[#F0EDE6]' : 'text-[#9B9991] hover:text-[#F0EDE6]'
+                  className={`group relative flex min-h-[44px] w-full items-center justify-between gap-3 rounded-[2px] px-2.5 text-left transition-colors ${
+                    active
+                      ? 'bg-[#141414] text-[#F5F5F2]'
+                      : 'text-[#A1A1AA] hover:bg-[#141414]/60 hover:text-[#F5F5F2]'
                   }`}
                 >
-                  <span>{item.label}</span>
-                  <span
-                    aria-hidden="true"
-                    className={`absolute bottom-0 left-0 right-0 h-[2px] bg-[#C9F23D] transition-transform duration-200 origin-left ${
-                      active ? 'scale-x-100' : 'scale-x-0'
-                    }`}
-                  />
+                  <span className="flex items-center gap-3">
+                    <span
+                      className={`font-mono text-[10px] tabular-nums transition-colors ${
+                        active ? 'text-[#B7F000]' : 'text-[#71717A] group-hover:text-[#A1A1AA]'
+                      }`}
+                    >
+                      {item.index}
+                    </span>
+                    <Icon
+                      className={`h-4 w-4 transition-colors ${
+                        active ? 'text-[#B7F000]' : 'text-[#71717A] group-hover:text-[#F5F5F2]'
+                      }`}
+                      strokeWidth={active ? 2 : 1.6}
+                    />
+                    <span className="type-ui text-[14px] font-medium whitespace-nowrap">
+                      {item.label}
+                    </span>
+                  </span>
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="h-1.5 w-1.5 rounded-full bg-[#B7F000]"
+                    />
+                  )}
                 </button>
               );
             })}
           </nav>
-
-          {/* Zone 3: Primary Action + Quick Settings Access */}
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => onNavigate('log')}
-              className="type-condensed inline-flex h-[40px] items-center gap-2 bg-[#C9F23D] px-5 text-[14px] font-bold text-[#0B0B0A] transition-all duration-150 hover:bg-[#D8FA5E] active:translate-y-[1px] whitespace-nowrap shrink-0"
-            >
-              <Plus className="h-4 w-4" strokeWidth={2.5} />
-              <span>Log Visit</span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              className="inline-flex h-[40px] w-[40px] items-center justify-center border border-[#F0EDE6]/[0.14] text-[#9B9991] transition-colors hover:border-[#F0EDE6]/40 hover:text-[#F0EDE6] shrink-0"
-              aria-label="Settings and Account"
-              title={isGuest ? 'Settings (Local guest mode)' : 'Settings & Account'}
-            >
-              <Settings className="h-4 w-4" strokeWidth={1.75} />
-            </button>
-          </div>
         </div>
-      </header>
 
-      {/* Mobile & Tablet Compact Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-[#F0EDE6]/[0.12] bg-[#0B0B0A]/96 pt-safe lg:hidden">
-        <div className="flex h-[52px] items-center justify-between gap-4 px-4">
-        <button
-          type="button"
-          onClick={() => onNavigate('home')}
-          className="flex items-center gap-2 whitespace-nowrap shrink-0"
-        >
-          <Disc3 className="h-[18px] w-[18px] text-[#C9F23D]" strokeWidth={2} />
-          <span className="type-display text-[18px] font-extrabold text-[#F0EDE6]">
-            DiscLog
-          </span>
-        </button>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          {!isOnline && (
+        {/* Bottom Utility Zone */}
+        <div className="space-y-3 border-t border-[#F5F5F2]/[0.09] pt-5">
+          {!isGuest && (!isOnline || pendingCount > 0) && (
             <button
               type="button"
               onClick={onSyncNow}
-              disabled
-              className="inline-flex h-9 items-center gap-1 border border-[#F0EDE6]/[0.16] px-2 font-mono text-[10px] text-amber-300 tabular-nums whitespace-nowrap shrink-0"
-              aria-label="Offline mode"
+              disabled={!isOnline || isSyncing}
+              className="flex min-h-[38px] w-full items-center justify-center gap-2 rounded-[2px] border border-[#F5F5F2]/[0.14] px-3 font-mono text-[11px] text-[#F5F5F2] tabular-nums transition-colors hover:border-[#B7F000] disabled:opacity-60"
             >
-              <WifiOff className="h-3.5 w-3.5" />
-              <span>{pendingCount > 0 ? pendingCount : 'Offline'}</span>
+              {!isOnline ? (
+                <WifiOff className="h-3.5 w-3.5 text-[#EAB308]" />
+              ) : (
+                <RefreshCw
+                  className={`h-3.5 w-3.5 text-[#B7F000] ${isSyncing ? 'animate-spin' : ''}`}
+                />
+              )}
+              <span>
+                {!isOnline
+                  ? pendingCount > 0
+                    ? `Offline · ${pendingCount}`
+                    : 'Offline'
+                  : isSyncing
+                    ? 'Syncing…'
+                    : `Sync ${pendingCount}`}
+              </span>
             </button>
           )}
-          {!isGuest && isOnline && pendingCount > 0 && (
-            <button
-              type="button"
-              onClick={onSyncNow}
-              disabled={isSyncing}
-              className="inline-flex h-9 items-center gap-1 border border-[#F0EDE6]/[0.16] px-2 font-mono text-[10px] text-[#F0EDE6] tabular-nums whitespace-nowrap shrink-0"
-              aria-label="Sync pending changes"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 text-[#C9F23D] ${isSyncing ? 'animate-spin' : ''}`}
-              />
-              <span>{pendingCount}</span>
-            </button>
+
+          {isGuest && !isOnline && (
+            <p className="flex items-center gap-2 px-1 font-mono text-[10px] text-[#EAB308]">
+              <WifiOff className="h-3.5 w-3.5 shrink-0" />
+              <span>Offline · local only</span>
+            </p>
           )}
-          <PWAInstallButton compact />
+
+          <PWAInstallButton />
+
           <button
             type="button"
             onClick={onOpenSettings}
-            className="inline-flex h-9 w-9 items-center justify-center border border-[#F0EDE6]/[0.14] text-[#9B9991] transition-colors hover:border-[#F0EDE6]/35 hover:text-[#F0EDE6]"
+            className="group flex w-full items-center justify-between gap-2 rounded-[2px] border border-[#F5F5F2]/[0.12] bg-[#141414]/70 px-3 py-2.5 text-left transition-colors hover:border-[#B7F000]/60"
             aria-label="Settings and Account"
             title={isGuest ? 'Settings (Local guest mode)' : 'Settings & Account'}
           >
-            <Settings className="h-4 w-4" strokeWidth={1.75} />
+            <div className="flex min-w-0 items-center gap-2.5">
+              {isGuest ? (
+                <HardDrive className="h-4 w-4 shrink-0 text-[#A1A1AA]" />
+              ) : (
+                <Cloud className="h-4 w-4 shrink-0 text-[#B7F000]" />
+              )}
+              <div className="min-w-0">
+                <p className="truncate text-xs font-medium text-[#F5F5F2]">{displayName}</p>
+                <p className="truncate font-mono text-[10px] text-[#71717A]">
+                  {isGuest ? 'Local guest' : 'Cloud synced'}
+                </p>
+              </div>
+            </div>
+            <Settings
+              className="h-4 w-4 shrink-0 text-[#71717A] transition-colors group-hover:text-[#B7F000]"
+              strokeWidth={1.65}
+            />
           </button>
+
+          <p className="px-1 font-mono text-[10px] text-[#52525B]">
+            DiscLog · Gym album ledger
+          </p>
         </div>
-        </div>
-      </header>
+      </aside>
 
-      {/* Main Editorial Canvas */}
-      <main className="flex-1">
-        <div
-          key={activeView}
-          className="archive-enter mx-auto w-full max-w-[1380px] px-4 pb-8 pt-6 sm:px-6 md:px-8 lg:px-8 lg:pb-16 lg:pt-10 xl:px-12"
-        >
-          {children}
-        </div>
-
-        {/* Quiet Mobile & Tablet Colophon Footer (clears fixed bottom rail + safe area) */}
-        <footer className="border-t border-[#F0EDE6]/[0.1] bg-[#0B0B0A] px-4 pb-[calc(74px+env(safe-area-inset-bottom,0px))] pt-4 sm:px-6 md:px-8 lg:hidden">
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-[#6C6B64]">
-            <span>
-              <span className="font-display font-semibold text-[#9B9991]">DiscLog</span>
-              <span aria-hidden="true" className="mx-2">
-                ·
-              </span>
-              <span>Personal gym listening archive</span>
-            </span>
-            <span className="text-[#6C6B64]">Made by Seshapriyan</span>
-          </div>
-        </footer>
-      </main>
-
-      {/* Desktop Quiet Archival Colophon Footer (carries Account, Sync & Install cleanly off the masthead) */}
-      <footer className="hidden border-t border-[#F0EDE6]/[0.1] bg-[#0B0B0A] lg:block">
-        <div className="mx-auto flex max-w-[1380px] items-center justify-between gap-6 px-8 py-5 xl:px-12">
-          <div className="flex items-center gap-3 text-xs text-[#9B9991]">
-            <span className="font-display font-semibold text-[#F0EDE6]">DiscLog</span>
-            <span aria-hidden="true" className="text-[#6C6B64]">
-              ·
-            </span>
-            <span>Personal gym listening archive</span>
-            <span aria-hidden="true" className="text-[#6C6B64]">
-              ·
-            </span>
-            <span className="text-[#6C6B64]">Made by Seshapriyan</span>
-          </div>
-
-          <div className="flex items-center gap-4">
-            {!isGuest && (!isOnline || pendingCount > 0) && (
-              <button
-                type="button"
-                onClick={onSyncNow}
-                disabled={!isOnline || isSyncing}
-                className="inline-flex h-9 items-center gap-2 border border-[#F0EDE6]/[0.16] px-3 font-mono text-[11px] text-[#F0EDE6] transition-colors hover:border-[#C9F23D] disabled:opacity-60 tabular-nums whitespace-nowrap"
-              >
-                {!isOnline ? (
-                  <WifiOff className="h-3.5 w-3.5 text-amber-300" />
-                ) : (
-                  <RefreshCw
-                    className={`h-3.5 w-3.5 text-[#C9F23D] ${isSyncing ? 'animate-spin' : ''}`}
-                  />
-                )}
-                <span>
-                  {!isOnline
-                    ? pendingCount > 0
-                      ? `Offline · ${pendingCount} queued`
-                      : 'Offline'
-                    : isSyncing
-                      ? 'Syncing…'
-                      : `Sync ${pendingCount}`}
-                </span>
-              </button>
-            )}
-
-            {isGuest && !isOnline && (
-              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-amber-300">
-                <WifiOff className="h-3.5 w-3.5" />
-                <span>Offline · local only</span>
-              </span>
-            )}
-
-            <PWAInstallButton compact />
-
+      {/* Content Column (Mobile Top Bar + Main Editorial Canvas + Mobile Bottom Rail) */}
+      <div className="flex min-h-dvh min-w-0 flex-1 flex-col">
+        {/* Mobile & Tablet Compact Top Bar */}
+        <header className="sticky top-0 z-30 border-b border-[#F5F5F2]/[0.10] bg-[#0C0C0C]/95 backdrop-blur-xs pt-safe lg:hidden">
+          <div className="flex h-[52px] items-center justify-between gap-4 px-4">
             <button
               type="button"
-              onClick={onOpenSettings}
-              className="group inline-flex h-9 items-center gap-2.5 border border-[#F0EDE6]/[0.14] px-3.5 text-xs text-[#F0EDE6] transition-colors hover:border-[#F0EDE6]/40 hover:bg-[#121210] whitespace-nowrap"
+              onClick={() => onNavigate('home')}
+              aria-label="DiscLog home"
+              className="flex shrink-0 items-center gap-2 whitespace-nowrap transition-opacity hover:opacity-90"
             >
-              {isGuest ? (
-                <HardDrive className="h-3.5 w-3.5 text-[#9B9991]" />
-              ) : (
-                <Cloud className="h-3.5 w-3.5 text-[#C9F23D]" />
-              )}
-              <span className="font-medium">{displayName}</span>
-              <span aria-hidden="true" className="text-[#6C6B64]">
-                ·
+              <svg
+                width="26"
+                height="26"
+                viewBox="0 0 512 512"
+                aria-hidden="true"
+                className="h-[26px] w-[26px] shrink-0"
+              >
+                <circle cx="256" cy="256" r="248" fill="#121210" />
+                <circle cx="256" cy="256" r="245.5" fill="none" stroke="#2D2C28" strokeWidth="5" />
+                <circle cx="256" cy="256" r="209" fill="none" stroke="#262521" strokeWidth="12.4" />
+                <circle cx="256" cy="256" r="164.5" fill="none" stroke="#36352F" strokeWidth="6.2" />
+                <circle cx="256" cy="256" r="114.5" fill="none" stroke="#C9F23D" strokeWidth="17.8" />
+                <circle cx="256" cy="256" r="43.6" fill="#C9F23D" />
+                <circle cx="256" cy="256" r="13.7" fill="#0B0B0A" />
+              </svg>
+              <span className="font-sans text-[19px] font-bold leading-none tracking-[-0.03em] text-[#F5F5F2]">
+                DiscLog
               </span>
-              <span className="text-[#9B9991] transition-colors group-hover:text-[#F0EDE6]">
-                {isGuest ? 'Settings & Sync' : 'Account'}
-              </span>
-              <Settings className="h-3.5 w-3.5 text-[#6C6B64] transition-colors group-hover:text-[#F0EDE6]" />
             </button>
-          </div>
-        </div>
-      </footer>
 
-      {/* Mobile & Tablet Fixed Bottom Tab Rail (58px + safe area) */}
+            <div className="flex shrink-0 items-center gap-1.5">
+              {!isOnline && (
+                <button
+                  type="button"
+                  onClick={onSyncNow}
+                  disabled
+                  className="inline-flex h-9 shrink-0 items-center gap-1 rounded-[2px] border border-[#EAB308]/35 px-2 font-mono text-[10px] text-[#EAB308] tabular-nums whitespace-nowrap"
+                  aria-label="Offline mode"
+                >
+                  <WifiOff className="h-3.5 w-3.5" />
+                  <span>{pendingCount > 0 ? pendingCount : 'Offline'}</span>
+                </button>
+              )}
+              {!isGuest && isOnline && pendingCount > 0 && (
+                <button
+                  type="button"
+                  onClick={onSyncNow}
+                  disabled={isSyncing}
+                  className="inline-flex h-9 shrink-0 items-center gap-1 rounded-[2px] border border-[#F5F5F2]/[0.14] px-2 font-mono text-[10px] text-[#F5F5F2] tabular-nums whitespace-nowrap"
+                  aria-label="Sync pending changes"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 text-[#B7F000] ${isSyncing ? 'animate-spin' : ''}`}
+                  />
+                  <span>{pendingCount}</span>
+                </button>
+              )}
+              <PWAInstallButton compact />
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-[2px] border border-[#F5F5F2]/[0.14] text-[#A1A1AA] transition-colors hover:border-[#F5F5F2]/35 hover:text-[#F5F5F2]"
+                aria-label="Settings and Account"
+                title={isGuest ? 'Settings (Local guest mode)' : 'Settings & Account'}
+              >
+                <Settings className="h-4 w-4" strokeWidth={1.65} />
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Main Editorial Canvas */}
+        <main className="flex-1">
+          <div
+            key={activeView}
+            className="archive-enter mx-auto w-full max-w-[1440px] px-4 pb-10 pt-5 sm:px-6 md:px-8 lg:px-10 lg:pb-16 lg:pt-8 xl:px-12"
+          >
+            {children}
+          </div>
+
+          {/* Quiet Mobile & Tablet Colophon Footer */}
+          <footer className="border-t border-[#F5F5F2]/[0.08] bg-[#0C0C0C] px-4 pb-[calc(80px+env(safe-area-inset-bottom,0px))] pt-5 sm:px-6 md:px-8 lg:hidden">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-[#71717A]">
+              <span>
+                <span className="type-display font-semibold text-[#A1A1AA]">DiscLog</span>
+                <span aria-hidden="true" className="mx-2">
+                  ·
+                </span>
+                <span>Gym album ledger</span>
+              </span>
+              <span>Made by Seshapriyan</span>
+            </div>
+          </footer>
+        </main>
+      </div>
+
+      {/* Mobile & Tablet Fixed Bottom Tab Rail (60px + safe area) */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed bottom-0 left-0 right-0 z-30 border-t border-[#F0EDE6]/[0.14] bg-[#0B0B0A]/97 pb-safe lg:hidden"
+        className="fixed bottom-0 left-0 right-0 z-30 border-t border-[#F5F5F2]/[0.12] bg-[#0C0C0C]/97 backdrop-blur-xs pb-safe lg:hidden"
       >
-        <div className="mx-auto grid h-[58px] max-w-lg grid-cols-5 items-stretch">
+        <div className="mx-auto grid h-[60px] max-w-lg grid-cols-5 items-stretch">
           {MOBILE_NAV.map((item) => {
             const Icon = item.icon;
             const active = effectiveNav === item.id;
@@ -308,20 +350,21 @@ export const AppShell: React.FC<AppShellProps> = ({
                 type="button"
                 onClick={() => onNavigate(item.id)}
                 aria-current={active ? 'page' : undefined}
+                aria-label={isLogBtn ? 'Log visit' : undefined}
                 className="relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 transition-colors"
               >
                 {!isLogBtn && active && (
                   <span
                     aria-hidden="true"
-                    className="absolute top-0 left-3 right-3 h-[2px] bg-[#C9F23D]"
+                    className="absolute top-0 left-4 right-4 h-[2px] bg-[#B7F000]"
                   />
                 )}
                 {isLogBtn ? (
                   <span
-                    className={`flex h-10 w-12 items-center justify-center transition-transform active:scale-95 ${
+                    className={`flex h-10 w-10 items-center justify-center rounded-full shadow-[0_4px_16px_rgba(183, 240, 0,0.28)] transition-transform active:scale-95 ${
                       active
-                        ? 'bg-[#D8FA5E] text-[#0B0B0A]'
-                        : 'bg-[#C9F23D] text-[#0B0B0A]'
+                        ? 'bg-[#C8F533] text-[#090909]'
+                        : 'bg-[#B7F000] text-[#090909]'
                     }`}
                   >
                     <Icon className="h-5 w-5" strokeWidth={2.5} />
@@ -330,13 +373,13 @@ export const AppShell: React.FC<AppShellProps> = ({
                   <>
                     <Icon
                       className={`h-[19px] w-[19px] ${
-                        active ? 'text-[#C9F23D]' : 'text-[#6C6B64]'
+                        active ? 'text-[#B7F000]' : 'text-[#71717A]'
                       }`}
-                      strokeWidth={active ? 2.2 : 1.7}
+                      strokeWidth={active ? 2 : 1.6}
                     />
                     <span
-                      className={`type-condensed text-[10px] font-semibold ${
-                        active ? 'text-[#F0EDE6]' : 'text-[#6C6B64]'
+                      className={`type-ui text-[10px] font-medium ${
+                        active ? 'text-[#F5F5F2]' : 'text-[#71717A]'
                       }`}
                     >
                       {item.label}

@@ -12,14 +12,14 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        includeAssets: ['favicon.ico', 'icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
           name: 'DiscLog',
           short_name: 'DiscLog',
-          description: 'A personal gym album diary for tracking albums heard during workouts, attendance streaks, and listening statistics.',
-          theme_color: '#0B0B0A',
-          background_color: '#0B0B0A',
+          description: 'A personal manual ledger for the albums that soundtrack your gym sessions - plus quiet days logged as None.',
+          theme_color: '#090909',
+          background_color: '#090909',
           display: 'standalone',
           orientation: 'any',
           start_url: '/',
@@ -131,7 +131,7 @@ export default defineConfig(() => {
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modify—file watching is disabled to prevent flickering during agent edits.
+      // Do not modify - file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},

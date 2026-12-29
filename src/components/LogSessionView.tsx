@@ -24,6 +24,7 @@ import type {
   TrackCompletionInput,
 } from '../types.ts';
 import { ApiError, searchAlbumsApi } from '../lib/api.ts';
+import { triggerHaptic } from '../lib/haptics.ts';
 import {
   addDaysToDateStr,
   formatDisplayDate,
@@ -35,13 +36,14 @@ import {
   formatTrackRangeLabel,
   isValidTrackKey,
   makeTrackKey,
+  reconcileTrackPanelSubmit,
 } from '../lib/progress.ts';
 import { AlbumArtwork } from './AlbumArtwork.tsx';
 import {
   TrackSelectionPanel,
   type TrackSelectionSubmitPayload,
 } from './TrackSelectionPanel.tsx';
-import { VinylLoader } from './VinylAlbum.tsx';
+import { EditorialSectionHeader, SessionDateStamp } from './ui/VinylPrimitives.tsx';
 
 interface LogSessionViewProps {
   initialDate: string;
@@ -119,8 +121,8 @@ interface SearchErrorState {
 }
 
 const CLIENT_SEARCH_CACHE_MAX = 100;
-const CLIENT_SEARCH_CACHE_TTL_MS = 10 * 60_000; // 10 minutes
-const CLIENT_EMPTY_CACHE_TTL_MS = 2 * 60_000; // 2 minutes
+const CLIENT_SEARCH_CACHE_TTL_MS = 10 * 60_000;
+const CLIENT_EMPTY_CACHE_TTL_MS = 2 * 60_000;
 const SEARCH_DEBOUNCE_MS = 280;
 
 interface CachedClientSearch {
@@ -143,7 +145,6 @@ function providerLabel(provider?: MetadataProviderName): string {
   }
 }
 
-// Module-level cache survives navigating between views so repeated searches return instantly
 const clientSearchCache = new Map<string, CachedClientSearch>();
 
 function readClientSearchCache(key: string): Omit<CachedClientSearch, 'expiresAt'> | null {
@@ -153,7 +154,6 @@ function readClientSearchCache(key: string): Omit<CachedClientSearch, 'expiresAt
     clientSearchCache.delete(key);
     return null;
   }
-  // Refresh LRU order
   clientSearchCache.delete(key);
   clientSearchCache.set(key, entry);
   return {
@@ -483,11 +483,6 @@ export const LogSessionView: React.FC<LogSessionViewProps> = ({
     [selectedAlbums],
   );
 
-  /**
-   * Resolves a search result to the canonical diary album when it matches an already-logged
-   * release (exact RG ID first, then unambiguous normalized title + artist match) so progress
-   * restores reliably across providers and duplicate album rows are avoided.
-   */
   const resolveCanonicalAlbum = (candidate: AlbumInput): AlbumInput => {
     const matched = findMatchingDiaryAlbum(candidate, diaryAlbums);
     if (!matched) return candidate;
@@ -505,6 +500,7 @@ export const LogSessionView: React.FC<LogSessionViewProps> = ({
   };
 
   const openTrackSelector = (candidate: AlbumInput) => {
+    triggerHaptic('light');
     setFormError(null);
     setMode('music');
     setActiveTrackAlbum(resolveCanonicalAlbum(candidate));
@@ -523,11 +519,13 @@ export const LogSessionView: React.FC<LogSessionViewProps> = ({
     saveLockRef.current = true;
     setSaving(true);
     try {
-      const rgId = payload.album.musicbrainzReleaseGroupId;
-      const otherQueued = selectedAlbums.filter((a) => a.musicbrainzReleaseGroupId !== rgId);
+      const reconciliation = reconcileTrackPanelSubmit({
+        existingSessionLogs: existingSession?.logs ?? [],
+        queuedAlbums: selectedAlbums,
+        submittedAlbum: payload.album,
+      });
 
-      if (otherQueued.length === 0) {
-        // Single-album log: persist safely via partial-progress endpoint (preserves any other logs on dateStr)
+      if (reconciliation.strategy === 'save_partial_progress') {
         await onSavePartialProgress(dateStr, payload.album, {
           isPartial: payload.isPartial,
           totalTracksSnapshot: payload.totalTracksSnapshot,
@@ -541,14 +539,7 @@ export const LogSessionView: React.FC<LogSessionViewProps> = ({
         return;
       }
 
-      // Multi-album visit queue: save all queued albums together with this album's selected tracks
-      const existsInQueue = selectedAlbums.some((a) => a.musicbrainzReleaseGroupId === rgId);
-      const nextAlbums = existsInQueue
-        ? selectedAlbums.map((a) =>
-            a.musicbrainzReleaseGroupId === rgId ? payload.album : a,
-          )
-        : [...selectedAlbums, payload.album];
-      await onSaveSession(dateStr, 'music', nextAlbums);
+      await onSaveSession(dateStr, 'music', reconciliation.nextAlbums);
       setQuery('');
       setSearchResults([]);
       setActiveTrackAlbum(null);
@@ -579,15 +570,19 @@ export const LogSessionView: React.FC<LogSessionViewProps> = ({
     if (saveLockRef.current || saving) return;
     setFormError(null);
 
-    if (mode === 'music' && selectedAlbums.length === 0) {
+    if (mode === 'music' && selectedAlbums.length === 0 && !existingSession) {
       setFormError('Select at least one album, or switch to "None" for a session without music.');
       return;
     }
 
+    const effectiveMode: 'music' | 'none' =
+      mode === 'none' || selectedAlbums.length === 0 ? 'none' : 'music';
+
+    triggerHaptic('medium');
     saveLockRef.current = true;
     setSaving(true);
     try {
-      await onSaveSession(dateStr, mode, mode === 'music' ? selectedAlbums : []);
+      await onSaveSession(dateStr, effectiveMode, effectiveMode === 'music' ? selectedAlbums : []);
       setQuery('');
       setSearchResults([]);
     } catch (err) {
@@ -612,648 +607,732 @@ export const LogSessionView: React.FC<LogSessionViewProps> = ({
     }
   };
 
-  const relogSuggestions = useMemo(() => diaryAlbums.slice(0, 10), [diaryAlbums]);
+  const inProgressSuggestions = useMemo(
+    () => diaryAlbums.filter((d) => d.progress?.status === 'in_progress'),
+    [diaryAlbums],
+  );
+
+  const completedSuggestions = useMemo(
+    () => diaryAlbums.filter((d) => d.progress?.status !== 'in_progress').slice(0, 8),
+    [diaryAlbums],
+  );
 
   return (
-    <div className="mx-auto max-w-4xl space-y-10">
-      <header className="border-b border-[#F0EDE6]/[0.14] pb-7">
-        <p className="font-mono text-[11px] text-[#9B9991] tabular-nums">
-          {existingSession ? 'Update existing entry' : 'New archive entry'}
-        </p>
-        <h1 className="mt-2 type-display text-[clamp(2.25rem,5vw,3.75rem)] font-extrabold leading-[0.96] text-[#F0EDE6]">
-          {existingSession ? 'Edit gym visit' : 'Log gym visit'}
-        </h1>
-        <p className="mt-3 max-w-xl text-sm text-[#9B9991]">
-          Search an album, tick the tracks you listened to completely, and log your session — or
-          switch to Full album or None.
+    <div className="space-y-8">
+      {/* Compact Studio Masthead */}
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[#F5F5F2]/[0.12] pb-5">
+        <div>
+          <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#B7F000] tabular-nums">
+            {existingSession ? 'Updating journal entry' : 'Listening studio · New entry'}
+          </p>
+          <h1 className="mt-1.5 type-display text-[clamp(2rem,4vw,3.15rem)] font-medium leading-[0.98] text-[#F5F5F2]">
+            {existingSession ? (
+              <>
+                Edit <span className="type-editorial-italic text-[#B7F000]">session</span>
+              </>
+            ) : (
+              <>
+                Log a <span className="type-editorial-italic text-[#B7F000]">session</span>
+              </>
+            )}
+          </h1>
+        </div>
+
+        <p className="max-w-sm text-xs leading-relaxed text-[#A1A1AA]">
+          Find a record, tick the tracks you finished completely, and save directly - or queue
+          multiple albums for one visit.
         </p>
       </header>
 
-      {/* 01. Visit date */}
-      <section className="grid grid-cols-1 gap-4 border-b border-[#F0EDE6]/[0.1] pb-9 md:grid-cols-12">
-        <div className="md:col-span-4">
-          <label
-            htmlFor="session-date"
-            className="type-display text-lg font-bold text-[#F0EDE6]"
-          >
-            01. Visit date
-          </label>
-          <p className="mt-1 text-xs text-[#9B9991]">
-            {formatDisplayDate(dateStr, { weekday: true })}
-          </p>
-          {existingSession && (
-            <p className="mt-1.5 font-mono text-[11px] text-[#C9F23D] tabular-nums">
-              Loaded ({existingSession.logs.length > 0
-                ? `${existingSession.logs.length} ${existingSession.logs.length === 1 ? 'album' : 'albums'}`
-                : 'None'})
-            </p>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 md:col-span-8">
-          <button
-            type="button"
-            onClick={() => setDateStr((d) => addDaysToDateStr(d, -1))}
-            className="inline-flex h-[46px] w-[46px] items-center justify-center border border-[#F0EDE6]/[0.16] text-[#9B9991] transition-colors hover:border-[#F0EDE6]/45 hover:text-[#F0EDE6]"
-            aria-label="Previous day"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </button>
-
-          <input
-            id="session-date"
-            type="date"
-            value={dateStr}
-            onChange={(e) => {
-              if (e.target.value) setDateStr(e.target.value);
-            }}
-            className="min-h-[46px] flex-1 min-w-[170px] max-w-[230px] border border-[#F0EDE6]/[0.16] bg-[#121210] px-3.5 font-mono text-sm font-bold text-[#F0EDE6] tabular-nums focus:border-[#C9F23D] focus:outline-none"
-          />
-
-          <button
-            type="button"
-            onClick={() => setDateStr((d) => addDaysToDateStr(d, 1))}
-            className="inline-flex h-[46px] w-[46px] items-center justify-center border border-[#F0EDE6]/[0.16] text-[#9B9991] transition-colors hover:border-[#F0EDE6]/45 hover:text-[#F0EDE6]"
-            aria-label="Next day"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </button>
-
-          {dateStr !== todayStr && (
-            <button
-              type="button"
-              onClick={() => setDateStr(todayStr)}
-              className="type-condensed min-h-[46px] border border-[#F0EDE6]/[0.16] px-4 text-xs font-bold text-[#F0EDE6] transition-colors hover:border-[#C9F23D] hover:text-[#C9F23D]"
-            >
-              Today
-            </button>
-          )}
-        </div>
-      </section>
-
-      {/* 02. Listening mode */}
-      <section className="grid grid-cols-1 gap-4 border-b border-[#F0EDE6]/[0.1] pb-9 md:grid-cols-12">
-        <div className="md:col-span-4">
-          <h2 className="type-display text-lg font-bold text-[#F0EDE6]">02. Listening mode</h2>
-          <p className="mt-1 text-xs text-[#9B9991]">
-            None counts as gym attendance with 0 album logs.
-          </p>
-        </div>
-
-        <div
-          className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:col-span-8"
-          role="radiogroup"
-          aria-label="Listening mode"
-        >
-          <button
-            type="button"
-            role="radio"
-            aria-checked={mode === 'music'}
-            onClick={() => {
-              setMode('music');
-              setFormError(null);
-            }}
-            className={`flex min-h-[72px] items-center gap-3.5 border px-4 py-3.5 text-left transition-colors ${
-              mode === 'music'
-                ? 'border-[#C9F23D] bg-[#C9F23D]/[0.09] text-[#F0EDE6]'
-                : 'border-[#F0EDE6]/[0.14] bg-[#121210] text-[#9B9991] hover:border-[#F0EDE6]/35 hover:text-[#F0EDE6]'
-            }`}
-          >
-            <Volume2
-              className={`h-5 w-5 shrink-0 ${
-                mode === 'music' ? 'text-[#C9F23D]' : 'text-[#6C6B64]'
-              }`}
-            />
-            <div>
-              <span className="block font-display text-base font-bold text-[#F0EDE6]">
-                With Music
-              </span>
-              <span className="block text-xs text-[#9B9991]">Log tracks or full albums</span>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            role="radio"
-            aria-checked={mode === 'none'}
-            onClick={() => {
-              setMode('none');
-              setFormError(null);
-            }}
-            className={`flex min-h-[72px] items-center gap-3.5 border px-4 py-3.5 text-left transition-colors ${
-              mode === 'none'
-                ? 'border-[#F0EDE6] bg-[#1A1A17] text-[#F0EDE6]'
-                : 'border-[#F0EDE6]/[0.14] bg-[#121210] text-[#9B9991] hover:border-[#F0EDE6]/35 hover:text-[#F0EDE6]'
-            }`}
-          >
-            <VolumeX
-              className={`h-5 w-5 shrink-0 ${
-                mode === 'none' ? 'text-[#F0EDE6]' : 'text-[#6C6B64]'
-              }`}
-            />
-            <div>
-              <span className="block font-display text-base font-bold text-[#F0EDE6]">None</span>
-              <span className="block text-xs text-[#9B9991]">Gym visit, no music</span>
-            </div>
-          </button>
-        </div>
-      </section>
-
-      {/* 03. Records */}
-      {mode === 'none' ? (
-        <section className="border border-[#F0EDE6]/[0.14] bg-[#121210] p-6">
-          <p className="type-display text-lg font-bold text-[#F0EDE6]">No music session</p>
-          <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[#9B9991]">
-            This records 1 gym visit and 0 album logs on {formatDisplayDate(dateStr)}. It counts
-            toward your attendance totals and streaks, and appears with a muted indicator on the
-            calendar.
-          </p>
-        </section>
-      ) : (
-        <section className="space-y-9">
-          {/* Selected queue */}
-          <div className="space-y-3">
-            <div className="flex items-baseline justify-between border-b border-[#F0EDE6]/[0.1] pb-2.5">
-              <h2 className="type-display text-lg font-bold text-[#F0EDE6]">
-                03. Records ({selectedAlbums.length})
-              </h2>
-              {selectedAlbums.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedAlbums([])}
-                  className="font-mono text-[11px] text-[#9B9991] underline underline-offset-4 hover:text-[#F0EDE6]"
+      {/* Two-Column Listening Studio Split */}
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start lg:gap-10">
+        {/* Left Sticky Studio Console: Date, Mode, Queue, Save */}
+        <aside className="space-y-6 rounded-[2px] border border-[#F5F5F2]/[0.12] bg-[#131313] p-5 lg:sticky lg:top-8 lg:col-span-4">
+          {/* Date */}
+          <div className="space-y-3 border-b border-[#F5F5F2]/[0.09] pb-5">
+            <div className="flex items-center gap-3.5">
+              <SessionDateStamp dateStr={dateStr} tone={mode === 'music' ? 'accent' : 'muted'} />
+              <div className="min-w-0">
+                <label
+                  htmlFor="session-date"
+                  className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#A1A1AA]"
                 >
-                  Clear queue
-                </button>
-              )}
+                  Visit date
+                </label>
+                <p className="mt-0.5 truncate type-display text-lg font-medium text-[#F5F5F2]">
+                  {formatDisplayDate(dateStr, { weekday: true })}
+                </p>
+                {existingSession && (
+                  <p className="mt-0.5 font-mono text-[10px] text-[#B7F000] tabular-nums">
+                    Loaded · {existingSession.logs.length > 0
+                      ? `${existingSession.logs.length} ${existingSession.logs.length === 1 ? 'record' : 'records'}`
+                      : 'None'}
+                  </p>
+                )}
+              </div>
             </div>
 
-            {selectedAlbums.length === 0 ? (
-              <div className="border border-dashed border-[#F0EDE6]/[0.14] px-4 py-7 text-center text-xs text-[#9B9991]">
-                Search an album below to pick tracks and log immediately, or queue multiple records.
-              </div>
-            ) : (
-              <ul className="divide-y divide-[#F0EDE6]/[0.08] border-b border-[#F0EDE6]/[0.12]">
-                {selectedAlbums.map((album, idx) => {
-                  const existingLog = existingSession?.logs.find(
-                    (l) =>
-                      l.album.musicbrainzReleaseGroupId === album.musicbrainzReleaseGroupId,
-                  );
-                  const isPartial =
-                    typeof album.isPartial === 'boolean'
-                      ? album.isPartial
-                      : Boolean(existingLog?.isPartial);
-                  const trackList =
-                    Array.isArray(album.trackCompletions) && album.trackCompletions.length > 0
-                      ? album.trackCompletions
-                      : existingLog?.trackCompletions ?? [];
-                  const isEditingThis =
-                    activeTrackAlbum?.musicbrainzReleaseGroupId ===
-                    album.musicbrainzReleaseGroupId;
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setDateStr((d) => addDaysToDateStr(d, -1))}
+                className="inline-flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-[2px] border border-[#F5F5F2]/[0.14] text-[#A1A1AA] transition-colors hover:border-[#F5F5F2]/35 hover:text-[#F5F5F2]"
+                aria-label="Previous day"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
 
-                  return (
-                    <li
-                      key={album.musicbrainzReleaseGroupId}
-                      className={`flex items-center justify-between gap-3 py-3 ${
-                        isEditingThis ? 'bg-[#C9F23D]/[0.05] px-2 -mx-2' : ''
-                      }`}
-                    >
-                      <div className="flex min-w-0 items-center gap-3.5">
-                        <span className="w-6 font-mono text-xs text-[#C9F23D] tabular-nums">
-                          {String(idx + 1).padStart(2, '0')}
-                        </span>
-                        <div className="w-12 shrink-0">
-                          <AlbumArtwork
-                            title={album.title}
-                            artistName={album.artistName}
-                            artworkUrl={album.artworkUrl}
-                            releaseGroupId={album.musicbrainzReleaseGroupId}
-                            releaseId={album.musicbrainzReleaseId}
-                            size="xs"
-                          />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="truncate font-display text-sm font-bold text-[#F0EDE6]">
-                            {album.title}
-                          </p>
-                          <p className="truncate text-xs text-[#9B9991]">
-                            {album.artistName}
-                            {getReleaseYear(album.releaseDate)
-                              ? ` · ${getReleaseYear(album.releaseDate)}`
-                              : ''}
-                          </p>
-                          <p
-                            className={`mt-0.5 font-mono text-[10px] tabular-nums ${
-                              isPartial ? 'text-[#C9F23D]' : 'text-[#6C6B64]'
-                            }`}
-                          >
-                            {isPartial
-                              ? `Partial · ${formatTrackRangeLabel(trackList)}`
-                              : 'Full album'}
-                          </p>
-                        </div>
-                      </div>
+              <input
+                id="session-date"
+                type="date"
+                value={dateStr}
+                onChange={(e) => {
+                  if (e.target.value) setDateStr(e.target.value);
+                }}
+                className="min-h-[42px] min-w-0 flex-1 rounded-[2px] border border-[#F5F5F2]/[0.14] bg-[#090909] px-2.5 font-mono text-xs font-bold text-[#F5F5F2] tabular-nums focus:border-[#B7F000] focus:outline-none"
+              />
 
-                      <div className="flex shrink-0 items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => openTrackSelector(album)}
-                          className="type-condensed inline-flex h-9 items-center gap-1 border border-[#F0EDE6]/[0.16] px-2.5 text-[10px] font-bold text-[#F0EDE6] transition-colors hover:border-[#C9F23D] hover:text-[#C9F23D]"
-                        >
-                          <ListChecks className="h-3.5 w-3.5" />
-                          <span>Edit tracks</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => removeSelected(album.musicbrainzReleaseGroupId)}
-                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center text-[#6C6B64] transition-colors hover:text-[#F0EDE6]"
-                          aria-label={`Remove ${album.title}`}
-                        >
-                          <X className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
+              <button
+                type="button"
+                onClick={() => setDateStr((d) => addDaysToDateStr(d, 1))}
+                className="inline-flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-[2px] border border-[#F5F5F2]/[0.14] text-[#A1A1AA] transition-colors hover:border-[#F5F5F2]/35 hover:text-[#F5F5F2]"
+                aria-label="Next day"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+
+            {dateStr !== todayStr && (
+              <button
+                type="button"
+                onClick={() => setDateStr(todayStr)}
+                className="font-mono text-[11px] text-[#B7F000] underline underline-offset-4 hover:text-[#C8F533]"
+              >
+                Jump back to today
+              </button>
             )}
           </div>
 
-          {/* Inline Track Selection Panel — shown directly BEFORE logging */}
-          {activeTrackAlbum && (
-            <div ref={trackPanelRef}>
-              <TrackSelectionPanel
-                album={activeTrackAlbum}
-                initialDraft={
-                  selectedAlbums.find(
-                    (a) =>
-                      a.musicbrainzReleaseGroupId === activeTrackAlbum.musicbrainzReleaseGroupId,
-                  ) ?? null
-                }
-                isInQueue={selectedIds.has(activeTrackAlbum.musicbrainzReleaseGroupId)}
-                otherQueuedCount={
-                  selectedAlbums.filter(
-                    (a) =>
-                      a.musicbrainzReleaseGroupId !== activeTrackAlbum.musicbrainzReleaseGroupId,
-                  ).length
-                }
-                sessionDate={dateStr}
-                sessions={sessions}
-                isOnline={isOnline}
-                saving={saving}
-                onLogListening={handleLogFromTrackPanel}
-                onAddToQueue={handleAddToQueueFromPanel}
-                onClose={() => setActiveTrackAlbum(null)}
-              />
+          {/* Listening Mode */}
+          <div className="space-y-2.5 border-b border-[#F5F5F2]/[0.09] pb-5">
+            <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#A1A1AA]">
+              Session mode
+            </p>
+            <div
+              className="grid grid-cols-2 overflow-hidden rounded-[2px] border border-[#F5F5F2]/[0.14]"
+              role="radiogroup"
+              aria-label="Listening mode"
+            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={mode === 'music'}
+                onClick={() => {
+                  triggerHaptic('light');
+                  setMode('music');
+                  setFormError(null);
+                }}
+                className={`flex min-h-[44px] items-center justify-center gap-1.5 text-xs font-semibold transition-colors ${
+                  mode === 'music'
+                    ? 'bg-[#B7F000] text-[#090909]'
+                    : 'bg-[#090909] text-[#A1A1AA] hover:text-[#F5F5F2]'
+                }`}
+              >
+                <Volume2 className="h-3.5 w-3.5" />
+                <span>Music</span>
+              </button>
+
+              <button
+                type="button"
+                role="radio"
+                aria-checked={mode === 'none'}
+                onClick={() => {
+                  triggerHaptic('light');
+                  setMode('none');
+                  setFormError(null);
+                }}
+                className={`flex min-h-[44px] items-center justify-center gap-1.5 border-l border-[#F5F5F2]/[0.14] text-xs font-semibold transition-colors ${
+                  mode === 'none'
+                    ? 'bg-[#F5F5F2] text-[#090909]'
+                    : 'bg-[#090909] text-[#A1A1AA] hover:text-[#F5F5F2]'
+                }`}
+              >
+                <VolumeX className="h-3.5 w-3.5" />
+                <span>None</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Visit Queue */}
+          {mode === 'music' && (
+            <div className="space-y-3 border-b border-[#F5F5F2]/[0.09] pb-5">
+              <div className="flex items-baseline justify-between">
+                <h2 className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#A1A1AA] tabular-nums">
+                  Visit queue ({selectedAlbums.length})
+                </h2>
+                {selectedAlbums.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedAlbums([])}
+                    className="font-mono text-[10px] text-[#71717A] underline underline-offset-4 hover:text-[#F5F5F2]"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+
+              {selectedAlbums.length === 0 ? (
+                <p className="rounded-[2px] border border-dashed border-[#F5F5F2]/[0.12] px-3 py-4 text-center text-[11px] leading-relaxed text-[#8B8B93]">
+                  Pick a record on the right to log immediately or stage multiple albums here.
+                </p>
+              ) : (
+                <ul className="divide-y divide-[#F5F5F2]/[0.07]">
+                  {selectedAlbums.map((album, idx) => {
+                    const existingLog = existingSession?.logs.find(
+                      (l) =>
+                        l.album.musicbrainzReleaseGroupId === album.musicbrainzReleaseGroupId,
+                    );
+                    const isPartial =
+                      typeof album.isPartial === 'boolean'
+                        ? album.isPartial
+                        : Boolean(existingLog?.isPartial);
+                    const trackList =
+                      Array.isArray(album.trackCompletions) && album.trackCompletions.length > 0
+                        ? album.trackCompletions
+                        : existingLog?.trackCompletions ?? [];
+                    const isEditingThis =
+                      activeTrackAlbum?.musicbrainzReleaseGroupId ===
+                      album.musicbrainzReleaseGroupId;
+
+                    return (
+                      <li
+                        key={album.musicbrainzReleaseGroupId}
+                        className={`flex items-center justify-between gap-2.5 py-2.5 ${
+                          isEditingThis ? '-mx-2 bg-[#B7F000]/[0.09] px-2' : ''
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => openTrackSelector(album)}
+                          className="group flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                        >
+                          <span className="w-4 font-mono text-[10px] text-[#B7F000] tabular-nums">
+                            {String(idx + 1).padStart(2, '0')}
+                          </span>
+                          <div className="w-10 shrink-0">
+                            <AlbumArtwork
+                              title={album.title}
+                              artistName={album.artistName}
+                              artworkUrl={album.artworkUrl}
+                              releaseGroupId={album.musicbrainzReleaseGroupId}
+                              releaseId={album.musicbrainzReleaseId}
+                              size="xs"
+                            />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate type-display text-xs font-medium text-[#F5F5F2] group-hover:text-[#B7F000]">
+                              {album.title}
+                            </p>
+                            <p
+                              className={`truncate font-mono text-[10px] tabular-nums ${
+                                isPartial ? 'text-[#B7F000]' : 'text-[#8B8B93]'
+                              }`}
+                            >
+                              {isPartial
+                                ? formatTrackRangeLabel(trackList)
+                                : 'Full album'}
+                            </p>
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => removeSelected(album.musicbrainzReleaseGroupId)}
+                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center text-[#71717A] transition-colors hover:text-[#F5F5F2]"
+                          aria-label={`Remove ${album.title}`}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </div>
           )}
 
-          {/* Album search */}
-          <div className="space-y-3">
-            <label
-              htmlFor="mb-search"
-              className="type-condensed block text-xs font-semibold text-[#9B9991]"
+          {formError && (
+            <div
+              className="rounded-[2px] border border-[#E07A6B]/40 bg-[#2B1917] px-3 py-2.5 text-xs text-[#F2CFC9]"
+              role="alert"
             >
-              Search album catalogue
-            </label>
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-0 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6C6B64]" />
-              <input
-                id="mb-search"
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    handleSubmitSearchNow();
-                  }
-                }}
-                placeholder="Album title or artist (e.g. Discovery Daft Punk)…"
-                className="min-h-[48px] w-full border-b border-[#F0EDE6]/[0.24] bg-transparent pl-7 pr-10 text-sm text-[#F0EDE6] placeholder:text-[#6C6B64] transition-colors focus:border-[#C9F23D] focus:outline-none"
-              />
-              {searching ? (
-                <VinylLoader
-                  size="sm"
-                  label="Searching albums"
-                  className="absolute right-1 top-1/2 -translate-y-1/2"
-                />
-              ) : (
-                query && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setQuery('');
-                      setSearchResults([]);
-                      setResultsQuery('');
-                      setResultsProvider(undefined);
-                      setResultsFallbackUsed(false);
-                      setSearchError(null);
-                      setHasSearched(false);
-                    }}
-                    className="absolute right-0 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center text-[#6C6B64] hover:text-[#F0EDE6]"
-                    aria-label="Clear search"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                )
-              )}
+              {formError}
             </div>
+          )}
 
-            {!isOnline && (
-              <p className="inline-flex items-center gap-1.5 font-mono text-[11px] text-amber-300">
-                <WifiOff className="h-3.5 w-3.5" />
-                <span>Offline: online album search requires connectivity.</span>
-              </p>
+          {/* Save / Cancel / Delete Controls */}
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              onClick={() => void handleSave()}
+              disabled={saving || deleting}
+              className="press-tactile type-ui inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-[2px] bg-[#B7F000] px-5 text-sm font-semibold text-[#090909] transition-colors hover:bg-[#C8F533] disabled:opacity-55"
+            >
+              {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+              <span>
+                {saving
+                  ? 'Saving…'
+                  : existingSession
+                    ? mode === 'none' || selectedAlbums.length === 0
+                      ? 'Save changes (None)'
+                      : 'Save changes'
+                    : mode === 'none'
+                      ? 'Log None session'
+                      : `Save visit (${selectedAlbums.length})`}
+              </span>
+            </button>
+
+            {onCancel && (
+              <button
+                type="button"
+                onClick={onCancel}
+                className="type-ui inline-flex min-h-[40px] w-full items-center justify-center rounded-[2px] border border-[#F5F5F2]/[0.14] px-4 text-xs font-medium text-[#A1A1AA] transition-colors hover:border-[#F5F5F2]/35 hover:text-[#F5F5F2]"
+              >
+                Cancel
+              </button>
             )}
 
-            {searchError && (
-              <div
-                className="flex flex-wrap items-center justify-between gap-3 border border-red-500/40 bg-red-950/30 px-4 py-3 text-xs text-red-200"
-                role="alert"
-              >
-                <span className="leading-relaxed">{searchError.message}</span>
-                {searchError.retryable && query.trim().length >= 2 && (
+            {existingSession && (
+              <div className="pt-2">
+                {confirmDelete ? (
+                  <div className="flex items-center justify-between gap-2 rounded-[2px] border border-[#E07A6B]/30 bg-[#2B1917]/60 px-3 py-2">
+                    <span className="text-[11px] text-[#F2CFC9]">Delete visit?</span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleDelete()}
+                        disabled={deleting}
+                        className="type-ui inline-flex h-8 items-center gap-1 rounded-[2px] bg-[#B84A39] px-2.5 text-[11px] font-semibold text-[#F5F5F2] hover:bg-[#CC5846] disabled:opacity-60"
+                      >
+                        {deleting && <Loader2 className="h-3 w-3 animate-spin" />}
+                        <span>Delete</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDelete(false)}
+                        className="type-ui inline-flex h-8 items-center rounded-[2px] border border-[#F5F5F2]/[0.14] px-2 text-[11px] text-[#A1A1AA] hover:text-[#F5F5F2]"
+                      >
+                        Keep
+                      </button>
+                    </div>
+                  </div>
+                ) : (
                   <button
                     type="button"
-                    onClick={handleRetrySearch}
-                    disabled={searching}
-                    className="type-condensed inline-flex shrink-0 items-center gap-1.5 border border-red-400/50 px-3 py-1.5 text-[11px] font-bold text-[#F0EDE6] transition-colors hover:border-[#C9F23D] hover:text-[#C9F23D] disabled:opacity-50"
+                    onClick={() => setConfirmDelete(true)}
+                    className="type-ui inline-flex w-full items-center justify-center gap-1.5 py-1.5 text-xs text-[#8B8B93] transition-colors hover:text-[#E07A6B]"
                   >
-                    <RotateCw className={`h-3 w-3 ${searching ? 'animate-spin' : ''}`} />
-                    <span>Retry</span>
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Delete session</span>
                   </button>
                 )}
               </div>
             )}
-
-            {hasSearched &&
-              !searching &&
-              !searchError &&
-              searchResults.length === 0 &&
-              normalizeSearchKey(resultsQuery) === normalizeSearchKey(query) && (
-                <p className="py-4 text-xs text-[#9B9991]">
-                  No matching albums found for "{resultsQuery}".
-                </p>
-              )}
-
-            {searchResults.length > 0 && (() => {
-              const isStale =
-                resultsQuery.length > 0 &&
-                normalizeSearchKey(resultsQuery) !== normalizeSearchKey(query);
-              const isUpdating = searching || isStale;
-              const sourceText = providerLabel(resultsProvider ?? searchResults[0]?.provider);
-              return (
-                <div className="border border-[#F0EDE6]/[0.14] bg-[#121210]">
-                  {(isUpdating || sourceText) && (
-                    <div
-                      className="flex items-center justify-between gap-2 border-b border-[#F0EDE6]/[0.08] px-4 py-2 font-mono text-[10px] text-[#9B9991]"
-                      aria-live="polite"
-                    >
-                      <span className="truncate">
-                        {isUpdating
-                          ? searching
-                            ? `Updating results for "${query.trim()}"…`
-                            : `Showing previous results for "${resultsQuery}"`
-                          : `${searchResults.length} ${searchResults.length === 1 ? 'result' : 'results'}`}
-                      </span>
-                      <span className="shrink-0 text-[#6C6B64]">
-                        {searching ? (
-                          <span className="text-[#C9F23D]">Loading</span>
-                        ) : sourceText ? (
-                          `${sourceText}${resultsFallbackUsed ? ' · fallback' : ''}`
-                        ) : null}
-                      </span>
-                    </div>
-                  )}
-                  <ul
-                    className={`max-h-[400px] divide-y divide-[#F0EDE6]/[0.08] overflow-y-auto transition-opacity duration-150 ${
-                      isUpdating ? 'opacity-60' : 'opacity-100'
-                    }`}
-                  >
-                    {searchResults.map((result) => {
-                      const matchedDiary = findMatchingDiaryAlbum(result, diaryAlbums);
-                      const canonicalRgId =
-                        matchedDiary?.album.musicbrainzReleaseGroupId ??
-                        result.musicbrainzReleaseGroupId;
-                      const isSelected = selectedIds.has(canonicalRgId);
-                      const isActiveInPanel =
-                        activeTrackAlbum?.musicbrainzReleaseGroupId === canonicalRgId;
-                      const year = getReleaseYear(result.releaseDate);
-                      const progress = matchedDiary?.progress;
-
-                      return (
-                        <li key={result.musicbrainzReleaseGroupId}>
-                          <button
-                            type="button"
-                            onClick={() => openTrackSelector(toAlbumInput(result))}
-                            className={`flex min-h-[68px] w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors ${
-                              isActiveInPanel
-                                ? 'bg-[#C9F23D]/[0.14]'
-                                : isSelected
-                                  ? 'bg-[#C9F23D]/[0.07]'
-                                  : 'hover:bg-[#1A1A17]'
-                            }`}
-                          >
-                            <div className="flex min-w-0 items-center gap-3.5">
-                              <div className="w-12 shrink-0">
-                                <AlbumArtwork
-                                  title={result.title}
-                                  artistName={result.artistName}
-                                  artworkUrl={
-                                    matchedDiary?.album.artworkUrl ??
-                                    result.artworkThumbUrl ??
-                                    result.artworkUrl
-                                  }
-                                  releaseGroupId={canonicalRgId}
-                                  releaseId={result.musicbrainzReleaseId}
-                                  releaseDate={result.releaseDate}
-                                  size="sm"
-                                />
-                              </div>
-                              <div className="min-w-0">
-                                <p className="truncate font-display text-sm font-bold text-[#F0EDE6]">
-                                  {result.title}
-                                </p>
-                                <p className="truncate text-xs text-[#9B9991]">
-                                  {result.artistName}
-                                  {year ? ` · ${year}` : ''}
-                                  {result.primaryType ? ` · ${result.primaryType}` : ''}
-                                </p>
-                                {progress?.status === 'in_progress' && (
-                                  <p className="mt-0.5 font-mono text-[10px] text-[#C9F23D] tabular-nums">
-                                    In progress · {progress.completedCount}
-                                    {progress.totalTracks !== null
-                                      ? `/${progress.totalTracks} tracks`
-                                      : ' tracks'}{' '}
-                                    · Resume
-                                  </p>
-                                )}
-                                {progress?.status === 'completed' && (
-                                  <p className="mt-0.5 font-mono text-[10px] text-[#9B9991] tabular-nums">
-                                    Completed · {progress.completedListenCount}{' '}
-                                    {progress.completedListenCount === 1 ? 'listen' : 'listens'}
-                                  </p>
-                                )}
-                              </div>
-                            </div>
-
-                            <span
-                              className={`flex h-8 w-8 shrink-0 items-center justify-center border transition-colors ${
-                                isActiveInPanel || isSelected
-                                  ? 'border-[#C9F23D] bg-[#C9F23D] text-[#0B0B0A]'
-                                  : 'border-[#F0EDE6]/[0.2] text-[#9B9991]'
-                              }`}
-                              aria-hidden="true"
-                            >
-                              {isSelected ? (
-                                <Check className="h-4 w-4" strokeWidth={2.6} />
-                              ) : isActiveInPanel ? (
-                                <ListChecks className="h-4 w-4" />
-                              ) : (
-                                <Plus className="h-4 w-4" />
-                              )}
-                            </span>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              );
-            })()}
           </div>
+        </aside>
 
-          {/* Diary quick re-log contact sheet */}
-          {relogSuggestions.length > 0 && (
-            <div className="space-y-3">
-              <h3 className="type-condensed text-xs font-semibold text-[#9B9991]">
-                Quick resume or re-log from your diary
-              </h3>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
-                {relogSuggestions.map((item) => {
-                  const isSelected = selectedIds.has(item.album.musicbrainzReleaseGroupId);
-                  const isActiveInPanel =
-                    activeTrackAlbum?.musicbrainzReleaseGroupId ===
-                    item.album.musicbrainzReleaseGroupId;
-                  const p = item.progress;
-                  return (
-                    <button
-                      key={item.album.musicbrainzReleaseGroupId}
-                      type="button"
-                      onClick={() => openTrackSelector(toAlbumInput(item.album))}
-                      className={`group border p-2 text-left transition-colors ${
-                        isActiveInPanel || isSelected
-                          ? 'border-[#C9F23D] bg-[#C9F23D]/[0.08]'
-                          : 'border-[#F0EDE6]/[0.1] bg-[#121210] hover:border-[#F0EDE6]/35'
-                      }`}
-                    >
-                      <AlbumArtwork
-                        title={item.album.title}
-                        artistName={item.album.artistName}
-                        artworkUrl={item.album.artworkUrl}
-                        releaseGroupId={item.album.musicbrainzReleaseGroupId}
-                        releaseId={item.album.musicbrainzReleaseId}
-                        releaseDate={item.album.releaseDate}
-                        size="sm"
-                        className="border-0"
-                      />
-                      <p className="mt-2 truncate font-display text-xs font-bold text-[#F0EDE6]">
-                        {item.album.title}
-                      </p>
-                      <p className="truncate text-[11px] text-[#9B9991]">
-                        {item.album.artistName}
-                      </p>
-                      {p?.status === 'in_progress' && (
-                        <p className="mt-0.5 font-mono text-[10px] text-[#C9F23D] tabular-nums">
-                          {p.completedCount}
-                          {p.totalTracks !== null ? `/${p.totalTracks}` : ' trk'} · Resume
-                        </p>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </section>
-      )}
-
-      {formError && (
-        <div
-          className="border border-red-500/40 bg-red-950/30 px-4 py-3 text-xs text-red-200"
-          role="alert"
-        >
-          {formError}
-        </div>
-      )}
-
-      {/* Save / Delete Footer */}
-      <div className="flex flex-col gap-3 border-t border-[#F0EDE6]/[0.14] pt-6 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={() => void handleSave()}
-            disabled={saving || deleting}
-            className="type-condensed inline-flex min-h-[48px] min-w-[180px] items-center justify-center gap-2 bg-[#C9F23D] px-7 text-sm font-bold text-[#0B0B0A] transition-colors hover:bg-[#D8FA5E] active:translate-y-[1px] disabled:opacity-60"
-          >
-            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-            <span>
-              {saving
-                ? 'Saving…'
-                : existingSession
-                  ? 'Save changes'
-                  : mode === 'none'
-                    ? 'Log None session'
-                    : `Save session (${selectedAlbums.length})`}
-            </span>
-          </button>
-
-          {onCancel && (
-            <button
-              type="button"
-              onClick={onCancel}
-              className="type-condensed inline-flex min-h-[48px] items-center justify-center border border-[#F0EDE6]/[0.16] px-5 text-sm font-semibold text-[#9B9991] transition-colors hover:border-[#F0EDE6]/40 hover:text-[#F0EDE6]"
-            >
-              Cancel
-            </button>
-          )}
-        </div>
-
-        {existingSession && (
-          <div className="flex items-center gap-2">
-            {confirmDelete ? (
-              <>
-                <span className="text-xs text-[#9B9991]">Delete this visit?</span>
-                <button
-                  type="button"
-                  onClick={() => void handleDelete()}
-                  disabled={deleting}
-                  className="type-condensed inline-flex min-h-[40px] items-center gap-1.5 bg-red-600 px-3.5 text-xs font-bold text-white transition-colors hover:bg-red-700 disabled:opacity-60"
-                >
-                  {deleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  <span>Confirm</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(false)}
-                  className="type-condensed inline-flex min-h-[40px] items-center border border-[#F0EDE6]/[0.16] px-3 text-xs text-[#9B9991] hover:text-[#F0EDE6]"
-                >
-                  Keep
-                </button>
-              </>
-            ) : (
+        {/* Right Workspace: Search + Inline Track Selection + Quick Resume Crate */}
+        <div className="space-y-9 lg:col-span-8">
+          {mode === 'none' ? (
+            <div className="flex flex-col items-start justify-center rounded-[2px] border border-dashed border-[#F5F5F2]/[0.16] bg-[#131313]/70 px-7 py-14 sm:px-10">
+              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#A1A1AA]">
+                Quiet visit
+              </p>
+              <h2 className="mt-2 type-display text-3xl font-medium text-[#F5F5F2]">
+                No music logged
+              </h2>
+              <p className="mt-3 max-w-lg text-sm leading-relaxed text-[#A1A1AA]">
+                Saving this entry records 1 gym visit and 0 album logs on{' '}
+                {formatDisplayDate(dateStr)}. It still counts toward your attendance totals and
+                streaks, marked by a hollow circle on your calendar.
+              </p>
               <button
                 type="button"
-                onClick={() => setConfirmDelete(true)}
-                className="type-condensed inline-flex min-h-[44px] items-center gap-1.5 px-3 text-xs font-semibold text-[#9B9991] transition-colors hover:text-red-300"
+                onClick={() => setMode('music')}
+                className="mt-6 font-mono text-xs text-[#B7F000] underline underline-offset-4 hover:text-[#C8F533]"
               >
-                <Trash2 className="h-4 w-4" />
-                <span>Delete session</span>
+                Switch back to music
               </button>
-            )}
-          </div>
-        )}
+            </div>
+          ) : (
+            <>
+              {/* Prominent Editorial Search Bar */}
+              <section className="space-y-3" aria-label="Search album catalogue">
+                <label
+                  htmlFor="mb-search"
+                  className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[#A1A1AA]"
+                >
+                  Search album catalogue
+                </label>
+                <div className="relative flex items-center rounded-[2px] border border-[#F5F5F2]/[0.18] bg-[#131313] px-4 transition-colors focus-within:border-[#B7F000]">
+                  <Search className="h-4 w-4 shrink-0 text-[#B7F000]" />
+                  <input
+                    id="mb-search"
+                    type="text"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleSubmitSearchNow();
+                      }
+                    }}
+                    placeholder="Album title or artist (e.g. Discovery Daft Punk)…"
+                    className="min-h-[54px] w-full bg-transparent px-3 text-[15px] text-[#F5F5F2] placeholder:text-[#71717A] focus:outline-none"
+                  />
+                  {searching ? (
+                    <Loader2
+                      className="h-4 w-4 shrink-0 animate-spin text-[#B7F000]"
+                      aria-label="Searching albums"
+                    />
+                  ) : (
+                    query && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuery('');
+                          setSearchResults([]);
+                          setResultsQuery('');
+                          setResultsProvider(undefined);
+                          setResultsFallbackUsed(false);
+                          setSearchError(null);
+                          setHasSearched(false);
+                        }}
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center text-[#71717A] hover:text-[#F5F5F2]"
+                        aria-label="Clear search"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    )
+                  )}
+                </div>
+
+                {!isOnline && (
+                  <p className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[#EAB308]">
+                    <WifiOff className="h-3.5 w-3.5" />
+                    <span>Offline: online album search requires connectivity.</span>
+                  </p>
+                )}
+
+                {searchError && (
+                  <div
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-[2px] border border-[#E07A6B]/40 bg-[#2B1917] px-4 py-3 text-xs text-[#F2CFC9]"
+                    role="alert"
+                  >
+                    <span className="leading-relaxed">{searchError.message}</span>
+                    {searchError.retryable && query.trim().length >= 2 && (
+                      <button
+                        type="button"
+                        onClick={handleRetrySearch}
+                        disabled={searching}
+                        className="type-ui inline-flex shrink-0 items-center gap-1.5 rounded-[2px] border border-[#E07A6B]/50 px-3 py-1.5 text-[11px] font-medium text-[#F5F5F2] transition-colors hover:border-[#B7F000] hover:text-[#B7F000] disabled:opacity-50"
+                      >
+                        <RotateCw className={`h-3 w-3 ${searching ? 'animate-spin' : ''}`} />
+                        <span>Retry</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {hasSearched &&
+                  !searching &&
+                  !searchError &&
+                  searchResults.length === 0 &&
+                  normalizeSearchKey(resultsQuery) === normalizeSearchKey(query) && (
+                    <p className="py-4 text-xs text-[#A1A1AA]">
+                      No matching albums found for "{resultsQuery}".
+                    </p>
+                  )}
+
+                {searchResults.length > 0 && (() => {
+                  const isStale =
+                    resultsQuery.length > 0 &&
+                    normalizeSearchKey(resultsQuery) !== normalizeSearchKey(query);
+                  const isUpdating = searching || isStale;
+                  const sourceText = providerLabel(resultsProvider ?? searchResults[0]?.provider);
+                  return (
+                    <div className="overflow-hidden rounded-[2px] border border-[#F5F5F2]/[0.12] bg-[#131313]">
+                      {(isUpdating || sourceText) && (
+                        <div
+                          className="flex items-center justify-between gap-2 border-b border-[#F5F5F2]/[0.08] px-4 py-2 font-mono text-[10px] text-[#A1A1AA]"
+                          aria-live="polite"
+                        >
+                          <span className="truncate">
+                            {isUpdating
+                              ? searching
+                                ? `Updating results for "${query.trim()}"…`
+                                : `Showing previous results for "${resultsQuery}"`
+                              : `${searchResults.length} ${searchResults.length === 1 ? 'record found' : 'records found'}`}
+                          </span>
+                          <span className="shrink-0 text-[#71717A]">
+                            {searching ? (
+                              <span className="text-[#B7F000]">Loading</span>
+                            ) : sourceText ? (
+                              `${sourceText}${resultsFallbackUsed ? ' · fallback' : ''}`
+                            ) : null}
+                          </span>
+                        </div>
+                      )}
+                      <ul
+                        className={`max-h-[420px] divide-y divide-[#F5F5F2]/[0.07] overflow-y-auto transition-opacity duration-150 ${
+                          isUpdating ? 'opacity-60' : 'opacity-100'
+                        }`}
+                      >
+                        {searchResults.map((result) => {
+                          const matchedDiary = findMatchingDiaryAlbum(result, diaryAlbums);
+                          const canonicalRgId =
+                            matchedDiary?.album.musicbrainzReleaseGroupId ??
+                            result.musicbrainzReleaseGroupId;
+                          const isSelected = selectedIds.has(canonicalRgId);
+                          const isActiveInPanel =
+                            activeTrackAlbum?.musicbrainzReleaseGroupId === canonicalRgId;
+                          const year = getReleaseYear(result.releaseDate);
+                          const progress = matchedDiary?.progress;
+
+                          return (
+                            <li key={result.musicbrainzReleaseGroupId}>
+                              <button
+                                type="button"
+                                onClick={() => openTrackSelector(toAlbumInput(result))}
+                                className={`flex min-h-[78px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors ${
+                                  isActiveInPanel
+                                    ? 'bg-[#B7F000]/[0.14]'
+                                    : isSelected
+                                      ? 'bg-[#B7F000]/[0.07]'
+                                      : 'hover:bg-[#1B1B1B]'
+                                }`}
+                              >
+                                <div className="flex min-w-0 items-center gap-4">
+                                  <div className="w-14 shrink-0">
+                                    <AlbumArtwork
+                                      title={result.title}
+                                      artistName={result.artistName}
+                                      artworkUrl={
+                                        matchedDiary?.album.artworkUrl ??
+                                        result.artworkThumbUrl ??
+                                        result.artworkUrl
+                                      }
+                                      releaseGroupId={canonicalRgId}
+                                      releaseId={result.musicbrainzReleaseId}
+                                      releaseDate={result.releaseDate}
+                                      size="sm"
+                                    />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <p className="truncate type-display text-base font-medium text-[#F5F5F2]">
+                                      {result.title}
+                                    </p>
+                                    <p className="truncate text-xs text-[#A1A1AA]">
+                                      {result.artistName}
+                                      {year ? ` · ${year}` : ''}
+                                      {result.primaryType ? ` · ${result.primaryType}` : ''}
+                                    </p>
+                                    {progress?.status === 'in_progress' && (
+                                      <p className="mt-1 font-mono text-[10px] text-[#B7F000] tabular-nums">
+                                        In progress · {progress.completedCount}
+                                        {progress.totalTracks !== null
+                                          ? `/${progress.totalTracks} tracks`
+                                          : ' tracks'}{' '}
+                                        · Resume
+                                      </p>
+                                    )}
+                                    {progress?.status === 'completed' && (
+                                      <p className="mt-1 font-mono text-[10px] text-[#A1A1AA] tabular-nums">
+                                        In collection · {progress.completedListenCount}{' '}
+                                        {progress.completedListenCount === 1 ? 'listen' : 'listens'}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <span
+                                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[2px] border transition-colors ${
+                                    isActiveInPanel || isSelected
+                                      ? 'border-[#B7F000] bg-[#B7F000] text-[#090909]'
+                                      : 'border-[#F5F5F2]/[0.18] text-[#A1A1AA]'
+                                  }`}
+                                  aria-hidden="true"
+                                >
+                                  {isSelected ? (
+                                    <Check className="h-4 w-4" strokeWidth={2.5} />
+                                  ) : isActiveInPanel ? (
+                                    <ListChecks className="h-4 w-4" />
+                                  ) : (
+                                    <Plus className="h-4 w-4" />
+                                  )}
+                                </span>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  );
+                })()}
+              </section>
+
+              {/* Inline Track Selection Panel - shown directly BEFORE logging */}
+              {activeTrackAlbum && (
+                <div ref={trackPanelRef}>
+                  <TrackSelectionPanel
+                    album={activeTrackAlbum}
+                    initialDraft={
+                      selectedAlbums.find(
+                        (a) =>
+                          a.musicbrainzReleaseGroupId ===
+                          activeTrackAlbum.musicbrainzReleaseGroupId,
+                      ) ?? null
+                    }
+                    isInQueue={selectedIds.has(activeTrackAlbum.musicbrainzReleaseGroupId)}
+                    otherQueuedCount={
+                      selectedAlbums.filter(
+                        (a) =>
+                          a.musicbrainzReleaseGroupId !==
+                          activeTrackAlbum.musicbrainzReleaseGroupId,
+                      ).length
+                    }
+                    sessionDate={dateStr}
+                    sessions={sessions}
+                    isOnline={isOnline}
+                    saving={saving}
+                    onLogListening={handleLogFromTrackPanel}
+                    onAddToQueue={handleAddToQueueFromPanel}
+                    onClose={() => setActiveTrackAlbum(null)}
+                  />
+                </div>
+              )}
+
+              {/* Continue Listening Shelf */}
+              {inProgressSuggestions.length > 0 && (
+                <section className="space-y-4">
+                  <EditorialSectionHeader
+                    kicker="Resume spinning"
+                    title="In progress"
+                  />
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {inProgressSuggestions.map((item) => {
+                      const isActive =
+                        activeTrackAlbum?.musicbrainzReleaseGroupId ===
+                          item.album.musicbrainzReleaseGroupId ||
+                        selectedIds.has(item.album.musicbrainzReleaseGroupId);
+                      const p = item.progress!;
+                      const pct = p.percentComplete ?? 0;
+
+                      return (
+                        <button
+                          key={item.album.musicbrainzReleaseGroupId}
+                          type="button"
+                          onClick={() => openTrackSelector(toAlbumInput(item.album))}
+                          className={`group flex items-center gap-4 rounded-[2px] border p-3 text-left transition-colors ${
+                            isActive
+                              ? 'border-[#B7F000] bg-[#B7F000]/[0.10]'
+                              : 'border-[#F5F5F2]/[0.12] bg-[#131313] hover:border-[#B7F000]/60'
+                          }`}
+                        >
+                          <div className="w-16 shrink-0">
+                            <AlbumArtwork
+                              title={item.album.title}
+                              artistName={item.album.artistName}
+                              artworkUrl={item.album.artworkUrl}
+                              releaseGroupId={item.album.musicbrainzReleaseGroupId}
+                              releaseId={item.album.musicbrainzReleaseId}
+                              releaseDate={item.album.releaseDate}
+                              size="sm"
+                              className="crate-shelf-surface border-0"
+                            />
+                          </div>
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <p className="truncate type-display text-base font-medium text-[#F5F5F2] group-hover:text-[#B7F000]">
+                              {item.album.title}
+                            </p>
+                            <p className="truncate text-xs text-[#A1A1AA]">
+                              {item.album.artistName}
+                            </p>
+                            <div className="flex items-center gap-2.5 pt-0.5">
+                              <div className="h-1 flex-1 overflow-hidden rounded-full bg-[#F5F5F2]/[0.09]">
+                                <div
+                                  className="h-full bg-[#B7F000]"
+                                  style={{ width: `${Math.max(4, pct)}%` }}
+                                />
+                              </div>
+                              <span className="shrink-0 font-mono text-[10px] text-[#B7F000] tabular-nums">
+                                {p.completedCount}
+                                {p.totalTracks !== null ? `/${p.totalTracks}` : ' trk'}
+                              </span>
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
+              {/* Quick Re-log Crate */}
+              {completedSuggestions.length > 0 && (
+                <section className="space-y-4">
+                  <EditorialSectionHeader
+                    kicker="Quick pull"
+                    title="From your crate"
+                  />
+                  <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                    {completedSuggestions.map((item) => {
+                      const isActive =
+                        activeTrackAlbum?.musicbrainzReleaseGroupId ===
+                          item.album.musicbrainzReleaseGroupId ||
+                        selectedIds.has(item.album.musicbrainzReleaseGroupId);
+
+                      return (
+                        <button
+                          key={item.album.musicbrainzReleaseGroupId}
+                          type="button"
+                          onClick={() => openTrackSelector(toAlbumInput(item.album))}
+                          className={`group text-left transition-transform duration-200 hover:-translate-y-0.5 ${
+                            isActive ? 'ring-1 ring-[#B7F000] ring-offset-2 ring-offset-[#090909]' : ''
+                          }`}
+                        >
+                          <div className="crate-shelf-surface relative overflow-hidden">
+                            <AlbumArtwork
+                              title={item.album.title}
+                              artistName={item.album.artistName}
+                              artworkUrl={item.album.artworkUrl}
+                              releaseGroupId={item.album.musicbrainzReleaseGroupId}
+                              releaseId={item.album.musicbrainzReleaseId}
+                              releaseDate={item.album.releaseDate}
+                              size="md"
+                              className="border-0 transition-transform duration-300 group-hover:scale-[1.03]"
+                            />
+                            {isActive && (
+                              <span className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-[#B7F000] text-[#090909]">
+                                <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-2 truncate type-display text-sm font-medium text-[#F5F5F2] group-hover:text-[#B7F000]">
+                            {item.album.title}
+                          </p>
+                          <p className="truncate text-xs text-[#A1A1AA]">
+                            {item.album.artistName}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

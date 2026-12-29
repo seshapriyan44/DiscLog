@@ -290,7 +290,7 @@ async function fetchMbTracklist(
 /**
  * Resolves the complete ordered tracklist for any album key supported by DiscLog
  * (iTunes collection, MusicBrainz release group, or Spotify album).
- * Always returns a structured response — never throws on upstream unavailability.
+ * Always returns a structured response - never throws on upstream unavailability.
  */
 export async function fetchAlbumTracklist(
   rgId: string,

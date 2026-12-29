@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 300" width="1000" height="300" role="img" aria-label="DiscLog">
+  <defs>
+    <mask id="disclog-spindle-cutout">
+      <rect x="0" y="0" width="1000" height="300" fill="#ffffff" />
+      <circle cx="164" cy="150" r="6.8" fill="#000000" />
+    </mask>
+  </defs>
+  <!-- Original DiscLog circular lime-green record symbol (transparent background, unchanged proportions & colours) -->
+  <g mask="url(#disclog-spindle-cutout)">
+    <circle cx="164" cy="150" r="124" fill="#121210" />
+    <circle cx="164" cy="150" r="122.75" fill="none" stroke="#2D2C28" stroke-width="2.5" />
+    <circle cx="164" cy="150" r="104.5" fill="none" stroke="#262521" stroke-width="6.2" />
+    <circle cx="164" cy="150" r="82.25" fill="none" stroke="#36352F" stroke-width="3.1" />
+    <circle cx="164" cy="150" r="57.25" fill="none" stroke="#C9F23D" stroke-width="8.9" />
+    <circle cx="164" cy="150" r="21.8" fill="#C9F23D" />
+  </g>
+  <!-- Horizontal wordmark: DiscLog (no tagline) -->
+  <text
+    x="342"
+    y="206"
+    fill="#F5F5F2"
+    font-family="Manrope, 'Noto Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+    font-size="168"
+    font-weight="700"
+    letter-spacing="-5"
+  >DiscLog</text>
+</svg>

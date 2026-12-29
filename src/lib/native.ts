@@ -42,7 +42,7 @@ export async function configureNativeChrome(): Promise<void> {
   }
   try {
     await StatusBar.setStyle({ style: Style.Dark });
-    await StatusBar.setBackgroundColor({ color: '#0B0B0A' });
+    await StatusBar.setBackgroundColor({ color: '#090909' });
   } catch {
     // Non-fatal
   }

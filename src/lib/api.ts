@@ -152,7 +152,7 @@ export async function deleteSessionApi(sessionDate: string): Promise<boolean> {
   return data.deleted;
 }
 
-// Public read-only multi-provider album search proxy — works for both guests and signed-in users
+// Public read-only multi-provider album search proxy - works for both guests and signed-in users
 export async function searchAlbumsApi(
   query: string,
   signal?: AbortSignal,

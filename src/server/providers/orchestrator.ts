@@ -144,7 +144,7 @@ function toMusicBrainzError(lastFailure: ProviderSearchFailure | null): MusicBra
   }
   if (lastFailure.kind === 'timeout') {
     return new MusicBrainzError(
-      'Album search timed out across providers. Your query is preserved — please retry.',
+      'Album search timed out across providers. Your query is preserved - please retry.',
       {
         code: 'TIMEOUT',
         httpStatus: 504,
@@ -354,7 +354,7 @@ export async function searchAlbumsMultiProvider(
           };
         }
 
-        // Clean zero-result / no-relevant-match response — continue to next provider
+        // Clean zero-result / no-relevant-match response - continue to next provider
         if (!firstValidEmpty) {
           firstValidEmpty = { provider: outcome.provider };
         }

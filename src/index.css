@@ -2,26 +2,42 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-display: "Archivo", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Fraunces", ui-serif, Georgia, Cambria, serif;
   --font-sans: "Manrope", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Space Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-ink: #0B0B0A;
-  --color-surface: #121210;
-  --color-raised: #1A1A17;
-  --color-paper: #F0EDE6;
-  --color-silver: #9B9991;
-  --color-ash: #6C6B64;
-  --color-acid: #C9F23D;
-  --color-acid-hover: #D8FA5E;
-  --color-rule: rgba(240, 237, 230, 0.11);
-  --color-rule-strong: rgba(240, 237, 230, 0.22);
+  /* DiscLog Brand Identity: True Black + Charcoal + Crisp Off-White + Lime Green */
+  --color-canvas: #090909;
+  --color-recessed: #0D0D0D;
+  --color-surface: #131313;
+  --color-raised: #1C1C1C;
+  --color-ivory: #F5F5F2;
+  --color-stone: #A1A1AA;
+  --color-ash: #71717A;
+  --color-lime: #B7F000;
+  --color-lime-hover: #C8F533;
+  --color-lime-dim: rgba(183, 240, 0, 0.14);
+  --color-rule: rgba(245, 245, 242, 0.10);
+  --color-rule-strong: rgba(245, 245, 242, 0.20);
+  --color-danger: #E07A6B;
+  --color-warn: #EAB308;
+}
+
+:root {
+  /* Dynamic Album Atmosphere defaults (neutral black + lime fallback) */
+  --atmo-accent: #B7F000;
+  --atmo-muted: rgba(183, 240, 0, 0.72);
+  --atmo-glow: rgba(183, 240, 0, 0.08);
+  --atmo-glow-soft: rgba(183, 240, 0, 0.04);
+  --atmo-surface: #131313;
+  --atmo-border: rgba(245, 245, 242, 0.12);
+  --atmo-vinyl-ring: rgba(183, 240, 0, 0.34);
 }
 
 @layer base {
   html {
-    background-color: var(--color-ink);
-    color: var(--color-paper);
+    background-color: var(--color-canvas);
+    color: var(--color-ivory);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -32,62 +48,90 @@
   body {
     overflow-x: hidden;
     min-height: 100dvh;
-    background-color: var(--color-ink);
-    color: var(--color-paper);
+    background-color: var(--color-canvas);
+    background-image:
+      radial-gradient(ellipse 70% 42% at 50% -10%, var(--atmo-glow-soft) 0%, transparent 72%);
+    color: var(--color-ivory);
     letter-spacing: 0.004em;
     position: relative;
+    transition: background-color 480ms ease;
   }
 
-  /* Subtle archival heavyweight paper grain */
+  /* Subtle dark matte grain */
   body::before {
     content: "";
     position: fixed;
     inset: 0;
     pointer-events: none;
     z-index: 90;
-    opacity: 0.028;
-    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    opacity: 0.025;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
     background-repeat: repeat;
   }
 
   h1, h2, h3, h4 {
     font-family: var(--font-display);
+    font-optical-sizing: auto;
     text-wrap: balance;
   }
 
   button, a, input, select, textarea {
-    outline-color: var(--color-acid);
+    outline-color: var(--color-lime);
   }
 
   :focus-visible {
-    outline: 2px solid var(--color-acid);
+    outline: 2px solid var(--color-lime);
     outline-offset: 2px;
   }
 
   input[type="date"]::-webkit-calendar-picker-indicator {
-    filter: invert(0.85) sepia(0.08);
+    filter: invert(0.92);
     cursor: pointer;
   }
 }
 
-/* Expressive Archivo width presets for editorial hierarchy */
+/* Smooth Dynamic Album Atmosphere transitions on subtle tinted surfaces */
+.atmo-surface {
+  background-color: var(--atmo-surface);
+  transition: background-color 520ms ease, border-color 520ms ease;
+}
+
+.atmo-border {
+  border-color: var(--atmo-border);
+  transition: border-color 520ms ease;
+}
+
+.atmo-glow-layer {
+  background: radial-gradient(circle at 22% 30%, var(--atmo-glow) 0%, transparent 62%);
+  transition: background 560ms ease, opacity 520ms ease;
+}
+
+/* Expressive Fraunces editorial typography helpers */
 .type-display {
   font-family: var(--font-display);
-  font-variation-settings: "wdth" 106;
-  letter-spacing: -0.032em;
+  font-optical-sizing: auto;
+  font-variation-settings: "SOFT" 30, "WONK" 0;
+  letter-spacing: -0.025em;
 }
 
-.type-condensed {
+.type-editorial-italic {
   font-family: var(--font-display);
-  font-variation-settings: "wdth" 82;
-  letter-spacing: 0.02em;
+  font-style: italic;
+  font-optical-sizing: auto;
+  font-variation-settings: "SOFT" 50, "WONK" 1;
+  letter-spacing: -0.015em;
 }
 
-/* Subtle archival page transition (fade + slight vertical lift) */
+.type-ui {
+  font-family: var(--font-sans);
+  letter-spacing: 0.01em;
+}
+
+/* Subtle archival page transition (fade + gentle lift) */
 @keyframes archiveEnter {
   from {
     opacity: 0;
-    transform: translate3d(0, 8px, 0);
+    transform: translate3d(0, 10px, 0);
   }
   to {
     opacity: 1;
@@ -96,14 +140,14 @@
 }
 
 .archive-enter {
-  animation: archiveEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: archiveEnter 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-/* Subtle album detail entrance */
+/* Album sleeve to monograph gatefold entrance */
 @keyframes detailEnter {
   from {
     opacity: 0;
-    transform: translate3d(0, 12px, 0) scale(0.992);
+    transform: translate3d(0, 14px, 0) scale(0.985);
   }
   to {
     opacity: 1;
@@ -112,7 +156,136 @@
 }
 
 .detail-enter {
-  animation: detailEnter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: detailEnter 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Tactile checkbox confirmation pop */
+@keyframes checkPop {
+  0% {
+    transform: scale(0.72);
+    opacity: 0.45;
+  }
+  52% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.check-pop {
+  animation: checkPop 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Subtle bar reveal for editorial statistics */
+@keyframes barReveal {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.bar-reveal {
+  transform-origin: left center;
+  animation: barReveal 560ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Vertical column chart rise */
+@keyframes columnRise {
+  from {
+    transform: scaleY(0);
+    opacity: 0.4;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.column-rise {
+  transform-origin: bottom center;
+  animation: columnRise 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Gentle staggered entrance for crate sleeves */
+@keyframes sleeveSettle {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.sleeve-settle {
+  animation: sleeveSettle 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Subtle ambient glow derived from actual album cover */
+@keyframes ambientFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.ambient-halo-in {
+  animation: ambientFadeIn 700ms ease-out both;
+}
+
+/* Pressable record sleeve feedback */
+.press-tactile {
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.press-tactile:active {
+  transform: scale(0.985);
+}
+
+/* Physical record shelf shadow lip */
+.crate-shelf-surface {
+  position: relative;
+}
+.crate-shelf-surface::after {
+  content: "";
+  display: block;
+  height: 1px;
+  width: 100%;
+  margin-top: 12px;
+  background: linear-gradient(
+    90deg,
+    rgba(245, 245, 242, 0.04) 0%,
+    rgba(245, 245, 242, 0.16) 18%,
+    rgba(245, 245, 242, 0.16) 82%,
+    rgba(245, 245, 242, 0.04) 100%
+  );
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.62);
+}
+
+/* Subtle horizontal scrollbar for record racks */
+.rack-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(183, 240, 0, 0.30) transparent;
+}
+.rack-scroll::-webkit-scrollbar {
+  height: 5px;
+}
+.rack-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.rack-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(183, 240, 0, 0.28);
+  border-radius: 9999px;
+}
+.rack-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(183, 240, 0, 0.48);
 }
 
 /* Subtle shimmer for artwork loading placeholders */
@@ -128,16 +301,16 @@
 .sleeve-loading {
   background: linear-gradient(
     110deg,
-    rgba(240, 237, 230, 0.02) 25%,
-    rgba(240, 237, 230, 0.065) 50%,
-    rgba(240, 237, 230, 0.02) 75%
+    rgba(245, 245, 242, 0.02) 25%,
+    rgba(245, 245, 242, 0.065) 50%,
+    rgba(245, 245, 242, 0.02) 75%
   );
   background-size: 200% 100%;
   animation: sleeveShimmer 1.6s ease-in-out infinite;
 }
 
 /* ================================================================
-   Signature DiscLog Vinyl Record System (CSS-only, GPU-light)
+   Signature DiscLog V3 Vinyl Record System (CSS-only, GPU-light)
    ================================================================ */
 @keyframes vinylSpin {
   from {
@@ -151,6 +324,7 @@
 .vinyl-album {
   position: relative;
   width: 100%;
+  flex-shrink: 0;
   aspect-ratio: 1 / 1;
   isolation: isolate;
 }
@@ -160,57 +334,55 @@
   z-index: 2;
   width: 100%;
   height: 100%;
+  border-radius: 2px;
+  overflow: hidden;
   transform: translate3d(0, 0, 0) scale(1);
-  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.36);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.48);
   transition:
-    transform 340ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 340ms cubic-bezier(0.22, 1, 0.36, 1);
+    transform 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 360ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Clear polyethylene protective outer vinyl sleeve */
 .vinyl-poly-sleeve {
   position: absolute;
-  inset: -1px;
+  inset: 0;
   z-index: 3;
   pointer-events: none;
-  opacity: 0.88;
-  border-top: 1px solid rgba(255, 255, 255, 0.16);
-  border-left: 1px solid rgba(255, 255, 255, 0.13);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.11);
-  border-right: 1px solid rgba(255, 255, 255, 0.22);
+  opacity: 0.85;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  border-left: 1px solid rgba(255, 255, 255, 0.11);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-right: 1px solid rgba(255, 255, 255, 0.18);
   background:
-    /* Subtle diagonal overhead reflection across the clear film */
     linear-gradient(
-      122deg,
-      rgba(255, 255, 255, 0.065) 0%,
-      rgba(255, 255, 255, 0.015) 16%,
+      124deg,
+      rgba(255, 255, 255, 0.055) 0%,
+      rgba(255, 255, 255, 0.012) 16%,
       transparent 26%,
-      transparent 54%,
-      rgba(255, 255, 255, 0.05) 59%,
-      rgba(255, 255, 255, 0.012) 65%,
+      transparent 55%,
+      rgba(255, 255, 255, 0.04) 60%,
+      rgba(255, 255, 255, 0.01) 66%,
       transparent 72%
     ),
-    /* Whisper of a top-left folded poly edge catching light */
     linear-gradient(
       180deg,
-      rgba(255, 255, 255, 0.08) 0%,
-      rgba(255, 255, 255, 0.015) 7%,
-      transparent 16%
+      rgba(255, 255, 255, 0.06) 0%,
+      transparent 14%
     ),
-    /* Slight inner shadow near right jacket opening */
     linear-gradient(
       270deg,
-      rgba(255, 255, 255, 0.06) 0%,
-      rgba(0, 0, 0, 0.12) 2%,
-      transparent 8%
+      rgba(255, 255, 255, 0.04) 0%,
+      rgba(0, 0, 0, 0.18) 2.5%,
+      transparent 9%
     );
   box-shadow:
-    inset 1px 1px 0 rgba(255, 255, 255, 0.08),
-    inset -2px 0 4px -2px rgba(0, 0, 0, 0.35);
+    inset 1px 1px 0 rgba(255, 255, 255, 0.07),
+    inset -2px 0 5px -2px rgba(0, 0, 0, 0.45);
   transition: opacity 280ms ease;
 }
 
-/* Delicate right-side open flap seam hint where the LP emerges */
+/* Open right jacket edge seam */
 .vinyl-poly-sleeve::after {
   content: "";
   position: absolute;
@@ -220,39 +392,39 @@
   width: 1px;
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.22) 0%,
-    rgba(255, 255, 255, 0.06) 24%,
-    rgba(255, 255, 255, 0.14) 55%,
-    rgba(255, 255, 255, 0.05) 84%,
-    rgba(255, 255, 255, 0.2) 100%
+    rgba(255, 255, 255, 0.2) 0%,
+    rgba(255, 255, 255, 0.05) 28%,
+    rgba(255, 255, 255, 0.12) 56%,
+    rgba(255, 255, 255, 0.04) 84%,
+    rgba(255, 255, 255, 0.18) 100%
   );
-  opacity: 0.55;
+  opacity: 0.5;
 }
 
-/* Slight left-side cardboard spine crease detail */
+/* Cardboard spine crease on left edge */
 .vinyl-poly-sleeve::before {
   content: "";
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 3px;
+  left: 4px;
   width: 1px;
-  background: rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.06);
   opacity: 0.7;
 }
 
-/* Disc always rests ~13% exposed behind the right edge of the sleeve (stationary) */
+/* Disc rests ~14% exposed behind the right edge of the sleeve */
 .vinyl-disc-slot {
   position: absolute;
-  top: 3.5%;
-  bottom: 3.5%;
+  top: 3%;
+  bottom: 3%;
   right: 0;
-  width: 93%;
+  width: 94%;
   z-index: 1;
   pointer-events: none;
   opacity: 1;
-  transform: translate3d(13%, 0, 0) scale(0.99);
-  transition: transform 480ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform: translate3d(14%, 0, 0) scale(0.99);
+  transition: transform 500ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .vinyl-disc {
@@ -261,13 +433,13 @@
   height: 100%;
   border-radius: 9999px;
   overflow: hidden;
-  background: #0d0d0c;
+  background: #080808;
   box-shadow:
-    inset 0 0 0 1px rgba(240, 237, 230, 0.16),
-    0 10px 24px rgba(0, 0, 0, 0.58);
+    inset 0 0 0 1px rgba(245, 245, 242, 0.14),
+    0 12px 28px rgba(0, 0, 0, 0.68);
 }
 
-/* Rotating vinyl platter: grooves, deadwax, centre label & micro-index notch */
+/* Rotating vinyl platter: fine micro-grooves, adaptive deadwax ring & center label */
 .vinyl-spin-layer {
   position: relative;
   width: 100%;
@@ -279,25 +451,25 @@
   background:
     radial-gradient(
       circle at center,
-      #191916 0%,
-      #191916 33%,
-      rgba(240, 237, 230, 0.17) 33.4%,
-      #0f0f0d 34%,
-      #0f0f0d 41.5%,
-      rgba(255, 255, 255, 0.055) 42%,
-      rgba(0, 0, 0, 0) 42.6%
+      #141414 0%,
+      #141414 33%,
+      var(--atmo-vinyl-ring, rgba(183, 240, 0, 0.30)) 33.4%,
+      #0c0c0c 34.2%,
+      #0c0c0c 41.2%,
+      rgba(245, 245, 242, 0.06) 41.8%,
+      rgba(0, 0, 0, 0) 42.5%
     ),
     repeating-radial-gradient(
       circle at center,
-      rgba(240, 237, 230, 0.06) 0px,
-      rgba(240, 237, 230, 0.06) 1px,
-      rgba(8, 8, 7, 0.94) 1px,
-      rgba(8, 8, 7, 0.94) 3px
+      rgba(245, 245, 242, 0.055) 0px,
+      rgba(245, 245, 242, 0.055) 1px,
+      rgba(7, 7, 7, 0.96) 1px,
+      rgba(7, 7, 7, 0.96) 3px
     ),
-    #0c0c0b;
+    #0a0a0a;
 }
 
-/* Stationary specular light reflections across vinyl grooves */
+/* Stationary specular sheen across vinyl grooves */
 .vinyl-disc::before {
   content: "";
   position: absolute;
@@ -306,12 +478,12 @@
   border-radius: 9999px;
   pointer-events: none;
   background: conic-gradient(
-    from 28deg,
-    rgba(255, 255, 255, 0.15) 0deg 18deg,
+    from 30deg,
+    rgba(255, 255, 255, 0.12) 0deg 16deg,
     transparent 38deg 145deg,
-    rgba(255, 255, 255, 0.095) 172deg 196deg,
+    rgba(255, 255, 255, 0.08) 172deg 198deg,
     transparent 218deg 332deg,
-    rgba(255, 255, 255, 0.15) 354deg 360deg
+    rgba(255, 255, 255, 0.12) 354deg 360deg
   );
   mix-blend-mode: screen;
 }
@@ -325,8 +497,8 @@
   border-radius: 9999px;
   pointer-events: none;
   box-shadow:
-    inset 0 0 0 2px rgba(20, 20, 18, 0.9),
-    inset 0 0 0 3px rgba(240, 237, 230, 0.1);
+    inset 0 0 0 2px rgba(16, 16, 16, 0.92),
+    inset 0 0 0 3px rgba(245, 245, 242, 0.09);
 }
 
 .vinyl-label {
@@ -340,9 +512,9 @@
   align-items: center;
   justify-content: center;
   background:
-    radial-gradient(circle at center, #141411 0 58%, #c9f23d 59% 64%, #181815 65% 100%);
-  border: 1px solid rgba(240, 237, 230, 0.22);
-  box-shadow: 0 0 0 2px rgba(11, 11, 10, 0.85);
+    radial-gradient(circle at center, #131313 0 56%, var(--atmo-accent, #B7F000) 57% 62%, #181818 63% 100%);
+  border: 1px solid rgba(245, 245, 242, 0.22);
+  box-shadow: 0 0 0 2px rgba(9, 9, 9, 0.88);
 }
 
 .vinyl-label-img {
@@ -350,23 +522,23 @@
   height: 100%;
   object-fit: cover;
   border-radius: 9999px;
-  filter: contrast(1.04) saturate(1.05);
+  filter: contrast(1.03) saturate(1.04);
 }
 
-/* Crisp center spindle hole */
+/* Center spindle hole */
 .vinyl-spindle {
   position: absolute;
   z-index: 5;
   width: 19%;
   height: 19%;
   border-radius: 9999px;
-  background: #0b0b0a;
+  background: #090909;
   box-shadow:
-    0 0 0 1px rgba(240, 237, 230, 0.28),
-    inset 0 1px 2px rgba(0, 0, 0, 0.9);
+    0 0 0 1px rgba(245, 245, 242, 0.26),
+    inset 0 1px 2px rgba(0, 0, 0, 0.92);
 }
 
-/* Subtle index groove dot so rotation is visibly tactile even on solid artwork */
+/* Subtle accent index dot so rotation reads tangibly */
 .vinyl-label-pip {
   position: absolute;
   top: 12%;
@@ -374,13 +546,12 @@
   width: 4px;
   height: 4px;
   border-radius: 9999px;
-  background: #c9f23d;
+  background: var(--atmo-accent, #B7F000);
   transform: translateX(-50%);
   z-index: 4;
-  box-shadow: 0 0 4px rgba(11, 11, 10, 0.8);
+  box-shadow: 0 0 3px rgba(9, 9, 9, 0.88);
 }
 
-/* Active stacking so a pulled-out vinyl always glides above neighboring cards */
 .vinyl-card {
   position: relative;
   z-index: 1;
@@ -390,10 +561,9 @@
   z-index: 20;
 }
 
-/* Card variant: revealed via explicit toggle (touch/tablet/keyboard) */
 .vinyl-album--revealed .vinyl-sleeve {
-  transform: translate3d(0, -2px, 0) scale(1.018);
-  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.56);
+  transform: translate3d(0, -2px, 0) scale(1.016);
+  box-shadow: 0 16px 32px rgba(0, 0, 0, 0.62);
 }
 
 .vinyl-album--revealed .vinyl-poly-sleeve {
@@ -408,7 +578,6 @@
   animation: vinylSpin 14s linear infinite;
 }
 
-/* Card variant: smooth desktop hover reveal (fine pointer only) */
 @media (hover: hover) and (pointer: fine) {
   .vinyl-card:hover,
   .vinyl-card:focus-within {
@@ -417,8 +586,8 @@
 
   .vinyl-card:hover .vinyl-album--interactive .vinyl-sleeve,
   .vinyl-album--interactive:hover .vinyl-sleeve {
-    transform: translate3d(0, -2px, 0) scale(1.018);
-    box-shadow: 0 14px 28px rgba(0, 0, 0, 0.56);
+    transform: translate3d(0, -2px, 0) scale(1.016);
+    box-shadow: 0 16px 32px rgba(0, 0, 0, 0.62);
   }
 
   .vinyl-card:hover .vinyl-album--interactive .vinyl-poly-sleeve,
@@ -431,21 +600,21 @@
     transform: translate3d(40%, 0, 0) scale(1);
   }
 
-  .vinyl-card:hover .vinyl-album--interactive .vinyl-spin-layer,
-  .vinyl-album--interactive:hover .vinyl-spin-layer {
+  .vinyl-card:hover .vinyl-album--interactive.vinyl-album--can-spin .vinyl-spin-layer,
+  .vinyl-album--interactive.vinyl-album--can-spin:hover .vinyl-spin-layer {
     animation: vinylSpin 14s linear infinite;
   }
 }
 
-/* Detail variant: starts slightly peeked, slides further out smoothly on entry, rotates slowly while visible */
+/* Detail monograph variant: emerges smoothly on entry and turns gently */
 .vinyl-album--detail .vinyl-sleeve {
-  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.66);
 }
 
 .vinyl-album--detail .vinyl-disc-slot {
   opacity: 1;
-  transform: translate3d(13%, 0, 0) scale(0.99);
-  transition: transform 680ms cubic-bezier(0.22, 1, 0.36, 1) 80ms;
+  transform: translate3d(14%, 0, 0) scale(0.99);
+  transition: transform 720ms cubic-bezier(0.22, 1, 0.36, 1) 90ms;
 }
 
 .vinyl-album--detail.vinyl-album--entered .vinyl-disc-slot {
@@ -468,7 +637,6 @@
   }
 }
 
-/* Unobtrusive 44x44 accessible vinyl toggle button (always visible on touch/hybrid, subtle on desktop hover/focus) */
 .vinyl-toggle-btn {
   opacity: 0.92;
   transition:
@@ -480,7 +648,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .vinyl-toggle-btn {
-    opacity: 0.68;
+    opacity: 0.65;
   }
 
   .vinyl-card:hover .vinyl-toggle-btn,
@@ -491,25 +659,24 @@
   }
 }
 
-/* Subtle vinyl-inspired loader spin */
 .vinyl-loader-spin {
-  animation: vinylSpin 1.35s linear infinite;
+  animation: vinylSpin 1.4s linear infinite;
 }
 
-/* Subtle calendar selection transition */
+/* Smooth calendar selection reveal */
 @keyframes daySelect {
   from {
     opacity: 0.4;
-    transform: translateY(4px);
+    transform: translate3d(0, 5px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .day-select-in {
-  animation: daySelect 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: daySelect 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .pb-safe {
@@ -524,7 +691,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Subtle viewport Settings modal/drawer entrance */
+/* Modal / bottom sheet entrance */
 @keyframes settingsBackdropIn {
   from {
     opacity: 0;
@@ -562,8 +729,8 @@
   }
 
   .vinyl-album--revealed .vinyl-spin-layer,
-  .vinyl-card:hover .vinyl-album--interactive .vinyl-spin-layer,
-  .vinyl-album--interactive:hover .vinyl-spin-layer,
+  .vinyl-card:hover .vinyl-album--interactive.vinyl-album--can-spin .vinyl-spin-layer,
+  .vinyl-album--interactive.vinyl-album--can-spin:hover .vinyl-spin-layer,
   .vinyl-album--detail.vinyl-album--spinning .vinyl-spin-layer,
   .vinyl-loader-spin {
     animation: none !important;
@@ -575,7 +742,7 @@
   .vinyl-album--detail .vinyl-disc-slot,
   .vinyl-album--detail.vinyl-album--entered .vinyl-disc-slot,
   .vinyl-album--detail.vinyl-album--entered:hover .vinyl-disc-slot {
-    transform: translate3d(13%, 0, 0) scale(0.99) !important;
+    transform: translate3d(14%, 0, 0) scale(0.99) !important;
     transition: none !important;
   }
 

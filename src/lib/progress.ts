@@ -1,4 +1,5 @@
 import type {
+  AlbumInput,
   AlbumProgressSummary,
   AlbumSessionHistoryEntry,
   AlbumTrack,
@@ -631,3 +632,66 @@ export function computeSelectionPreview(params: {
     willCompleteAlbum,
   };
 }
+
+export interface TrackPanelSubmitReconciliation {
+  /** Whether to run an additive single-album save or an authoritative full-visit replacement. */
+  strategy: 'save_partial_progress' | 'upsert_session';
+  /** Deduplicated authoritative album queue for the visit after applying the submitted album. */
+  nextAlbums: AlbumInput[];
+  /** Release-group IDs that existed on the saved visit previously and were removed from the queue. */
+  removedRgIds: string[];
+}
+
+/**
+ * Reconciles a direct Log Listening / Log Full Album submission from TrackSelectionPanel
+ * against the authoritative Visit Queue and the previously saved session logs for that date.
+ *
+ * If any previously saved album was removed from the Visit Queue (or multiple albums are queued),
+ * the caller MUST replace the entire session (`upsert_session`) so removed albums are never
+ * left behind by the additive single-album partial progress endpoint.
+ */
+export function reconcileTrackPanelSubmit(params: {
+  existingSessionLogs: Array<{ album: { musicbrainzReleaseGroupId: string } }>;
+  queuedAlbums: AlbumInput[];
+  submittedAlbum: AlbumInput;
+}): TrackPanelSubmitReconciliation {
+  const { existingSessionLogs, queuedAlbums, submittedAlbum } = params;
+  const rgId = submittedAlbum.musicbrainzReleaseGroupId;
+
+  const seen = new Set<string>();
+  const nextAlbums: AlbumInput[] = [];
+  let replacedInQueue = false;
+
+  for (const album of queuedAlbums) {
+    const id = album.musicbrainzReleaseGroupId;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    if (id === rgId) {
+      nextAlbums.push(submittedAlbum);
+      replacedInQueue = true;
+    } else {
+      nextAlbums.push(album);
+    }
+  }
+
+  if (!replacedInQueue && !seen.has(rgId)) {
+    nextAlbums.push(submittedAlbum);
+    seen.add(rgId);
+  }
+
+  const otherQueuedCount = nextAlbums.filter((a) => a.musicbrainzReleaseGroupId !== rgId).length;
+  const removedRgIds = Array.from(
+    new Set(
+      existingSessionLogs
+        .map((log) => log.album.musicbrainzReleaseGroupId)
+        .filter((id) => !seen.has(id)),
+    ),
+  );
+
+  return {
+    strategy: otherQueuedCount === 0 && removedRgIds.length === 0 ? 'save_partial_progress' : 'upsert_session',
+    nextAlbums,
+    removedRgIds,
+  };
+}
+

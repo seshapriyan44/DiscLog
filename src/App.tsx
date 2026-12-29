@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { App as CapApp } from '@capacitor/app';
 import type { PluginListenerHandle } from '@capacitor/core';
@@ -45,6 +45,7 @@ import { planGuestMigration, type MigrationPlan } from './lib/migration.ts';
 import { buildDiaryAlbums, calculateStats } from './lib/stats.ts';
 import { formatDisplayDate, getTodayLocalDateStr } from './lib/date.ts';
 import { useOnlineStatus } from './hooks/useOnlineStatus.ts';
+import { useAlbumAtmosphere } from './hooks/useAlbumAtmosphere.ts';
 import type {
   AlbumInput,
   AlbumRecord,
@@ -76,7 +77,7 @@ export default function App() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
 
-  // Guest (IndexedDB) state — immediately usable without signing in
+  // Guest (IndexedDB) state - immediately usable without signing in
   const [guestSessions, setGuestSessions] = useState<GymSessionRecord[]>([]);
   const [guestDisplayName, setGuestDisplayName] = useState<string>('Guest');
   const [guestLoaded, setGuestLoaded] = useState(false);
@@ -142,7 +143,7 @@ export default function App() {
     };
   }, []);
 
-  // Observe Firebase Auth state (non-blocking — app works immediately in guest mode)
+  // Observe Firebase Auth state (non-blocking - app works immediately in guest mode)
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setAuthUser(user);
@@ -193,6 +194,7 @@ export default function App() {
     };
   }, []);
   const stats = useMemo(() => calculateStats(sessions, todayStr), [sessions, todayStr]);
+  const atmosphere = useAlbumAtmosphere(sessions);
 
   const checkAndOfferMigration = useCallback(
     async (uid: string, latestCloud: GymSessionRecord[]) => {
@@ -980,8 +982,24 @@ export default function App() {
   // Brief non-blocking boot only until IndexedDB & initial auth check resolve
   if (!guestLoaded && !authReady) {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-[#0B0B0A] text-[#9B9991]">
-        <VinylLoader size="lg" label="Loading DiscLog" />
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-[#090909] text-[#A1A1AA]">
+        <svg
+          width="64"
+          height="64"
+          viewBox="0 0 512 512"
+          role="img"
+          aria-label="DiscLog"
+          className="h-16 w-16"
+        >
+          <circle cx="256" cy="256" r="248" fill="#121210" />
+          <circle cx="256" cy="256" r="245.5" fill="none" stroke="#2D2C28" strokeWidth="5" />
+          <circle cx="256" cy="256" r="209" fill="none" stroke="#262521" strokeWidth="12.4" />
+          <circle cx="256" cy="256" r="164.5" fill="none" stroke="#36352F" strokeWidth="6.2" />
+          <circle cx="256" cy="256" r="114.5" fill="none" stroke="#C9F23D" strokeWidth="17.8" />
+          <circle cx="256" cy="256" r="43.6" fill="#C9F23D" />
+          <circle cx="256" cy="256" r="13.7" fill="#0B0B0A" />
+        </svg>
+        <VinylLoader size="md" label="Loading DiscLog" />
       </div>
     );
   }
@@ -1009,17 +1027,17 @@ export default function App() {
       {/* Safe Guest-to-Account Migration Prompt */}
       {authUser && migrationPrompt && (
         <div
-          className="mb-8 flex flex-col gap-4 border border-[#C9F23D]/45 bg-[#121210] p-5 sm:flex-row sm:items-center sm:justify-between"
+          className="mb-8 flex flex-col gap-4 rounded-[2px] border border-[#B7F000]/45 bg-[#141414] p-5 sm:flex-row sm:items-center sm:justify-between"
           role="region"
           aria-label="Local guest data migration"
         >
           <div className="flex items-start gap-3">
-            <CloudUpload className="mt-0.5 h-5 w-5 shrink-0 text-[#C9F23D]" />
+            <CloudUpload className="mt-0.5 h-5 w-5 shrink-0 text-[#B7F000]" />
             <div className="text-[13px] leading-relaxed">
-              <p className="font-display font-bold text-[#F0EDE6]">
+              <p className="type-display font-medium text-[#F5F5F2]">
                 Back up your local guest visits to your account?
               </p>
-              <p className="mt-0.5 font-mono text-[11px] text-[#9B9991] tabular-nums">
+              <p className="mt-0.5 font-mono text-[11px] text-[#A1A1AA] tabular-nums">
                 Found {migrationPrompt.guestDates.length} local{' '}
                 {migrationPrompt.guestDates.length === 1 ? 'visit' : 'visits'} (
                 {migrationPrompt.plan.newDatesCount} new
@@ -1039,7 +1057,7 @@ export default function App() {
               type="button"
               onClick={() => void handleConfirmMigration()}
               disabled={migrating || !isOnline}
-              className="type-condensed inline-flex min-h-[40px] items-center justify-center gap-2 bg-[#C9F23D] px-4 text-xs font-bold text-[#0B0B0A] transition-colors hover:bg-[#D8FA5E] disabled:opacity-60 whitespace-nowrap"
+              className="type-ui inline-flex min-h-[40px] items-center justify-center gap-2 rounded-[2px] bg-[#B7F000] px-4 text-xs font-semibold text-[#090909] whitespace-nowrap transition-colors hover:bg-[#C8F533] disabled:opacity-60"
             >
               {migrating && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               <span>{migrating ? 'Migrating…' : 'Merge & Back Up'}</span>
@@ -1048,7 +1066,7 @@ export default function App() {
               type="button"
               onClick={() => setMigrationPrompt(null)}
               disabled={migrating}
-              className="type-condensed inline-flex min-h-[40px] items-center justify-center border border-[#F0EDE6]/[0.18] px-3.5 text-xs font-bold text-[#9B9991] transition-colors hover:text-[#F0EDE6] whitespace-nowrap"
+              className="type-ui inline-flex min-h-[40px] items-center justify-center rounded-[2px] border border-[#F5F5F2]/[0.16] px-3.5 text-xs font-medium text-[#A1A1AA] whitespace-nowrap transition-colors hover:text-[#F5F5F2]"
             >
               Keep Local
             </button>
@@ -1058,14 +1076,14 @@ export default function App() {
 
       {loadError && !isGuest && (
         <div
-          className="mb-8 flex items-center justify-between gap-4 border border-red-500/40 bg-red-950/30 px-4 py-3 text-[13px] text-red-200"
+          className="mb-8 flex items-center justify-between gap-4 rounded-[2px] border border-[#E07A6B]/40 bg-[#2B1917] px-4 py-3 text-[13px] text-[#F2CFC9]"
           role="alert"
         >
           <span>{loadError}</span>
           <button
             type="button"
             onClick={() => authUser && void refreshFromServer(authUser.uid)}
-            className="font-mono text-xs underline whitespace-nowrap shrink-0"
+            className="shrink-0 font-mono text-xs underline whitespace-nowrap"
           >
             Retry
           </button>
@@ -1073,7 +1091,7 @@ export default function App() {
       )}
 
       {!isGuest && loadingCloud && sessions.length === 0 ? (
-        <div className="flex min-h-[320px] items-center justify-center gap-3 text-sm text-[#9B9991]">
+        <div className="flex min-h-[320px] items-center justify-center gap-3 text-sm text-[#A1A1AA]">
           <VinylLoader size="md" label="Loading archive" />
           <span>Loading your archive…</span>
         </div>
@@ -1173,6 +1191,10 @@ export default function App() {
           }
         }}
         onSignOut={handleSignOut}
+        adaptiveThemeEnabled={atmosphere.enabled}
+        onToggleAdaptiveTheme={atmosphere.setEnabled}
+        atmosphereTarget={atmosphere.target}
+        atmospherePalette={atmosphere.palette}
       />
 
       {toast &&
@@ -1181,12 +1203,12 @@ export default function App() {
           <div
             role="status"
             aria-live="polite"
-            className={`settings-panel-in fixed bottom-[calc(68px+env(safe-area-inset-bottom,0px))] left-4 right-4 z-[110] mx-auto max-w-md border px-4 py-3 text-[13px] font-medium shadow-[0_12px_32px_rgba(0,0,0,0.65)] lg:bottom-6 lg:left-auto lg:right-6 ${
+            className={`settings-panel-in fixed bottom-[calc(68px+env(safe-area-inset-bottom,0px))] left-4 right-4 z-[110] mx-auto max-w-md rounded-[2px] border px-4 py-3 text-[13px] font-medium shadow-[0_12px_32px_rgba(0,0,0,0.68)] lg:bottom-6 lg:left-auto lg:right-6 ${
               toast.tone === 'error'
-                ? 'border-red-500/50 bg-[#1B1212] text-red-200'
+                ? 'border-[#E07A6B]/50 bg-[#261614] text-[#F2CFC9]'
                 : toast.tone === 'success'
-                  ? 'border-[#C9F23D]/60 bg-[#121210] text-[#F0EDE6]'
-                  : 'border-[#F0EDE6]/25 bg-[#121210] text-[#F0EDE6]'
+                  ? 'border-[#B7F000]/60 bg-[#141414] text-[#F5F5F2]'
+                  : 'border-[#F5F5F2]/20 bg-[#141414] text-[#F5F5F2]'
             }`}
           >
             {toast.message}

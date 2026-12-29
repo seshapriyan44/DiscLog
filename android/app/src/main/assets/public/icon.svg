@@ -1,9 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <rect width="512" height="512" rx="112" fill="#0B0B0A"/>
-  <circle cx="256" cy="256" r="188" fill="#121210" stroke="#2D2C28" stroke-width="4"/>
-  <circle cx="256" cy="256" r="160" stroke="#262521" stroke-width="10"/>
-  <circle cx="256" cy="256" r="126" stroke="#36352F" stroke-width="5"/>
-  <circle cx="256" cy="256" r="88" stroke="#C9F23D" stroke-width="14"/>
-  <circle cx="256" cy="256" r="34" fill="#C9F23D"/>
-  <circle cx="256" cy="256" r="11" fill="#0B0B0A"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="DiscLog">
+  <rect width="512" height="512" rx="112" fill="#0B0B0A" />
+  <circle cx="256" cy="256" r="189.4" fill="#121210" />
+  <circle cx="256" cy="256" r="187.5" fill="none" stroke="#2D2C28" stroke-width="3.8" />
+  <circle cx="256" cy="256" r="159.6" fill="none" stroke="#262521" stroke-width="9.5" />
+  <circle cx="256" cy="256" r="125.7" fill="none" stroke="#36352F" stroke-width="4.6" />
+  <circle cx="256" cy="256" r="87.4" fill="none" stroke="#C9F23D" stroke-width="13.6" />
+  <circle cx="256" cy="256" r="33.3" fill="#C9F23D" />
+  <circle cx="256" cy="256" r="10.5" fill="#0B0B0A" />
 </svg>

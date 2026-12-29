@@ -149,7 +149,7 @@ export function reduceMutationQueue(
       next.push(item);
     }
 
-    // Never enqueue a negative temp ID delete — it can never match a PostgreSQL row.
+    // Never enqueue a negative temp ID delete - it can never match a PostgreSQL row.
     if (handledInQueue || (albumId !== undefined && albumId < 0)) {
       return next;
     }

@@ -78,7 +78,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
    */
   workbox.precacheAndRoute([{
     "url": "/index.html",
-    "revision": "0.h6952n78os"
+    "revision": "0.i1rjoble2o"
   }], {});
   workbox.cleanupOutdatedCaches();
   workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("/index.html"), {
@@ -103,7 +103,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
       statuses: [0, 200]
     })]
   }), 'GET');
-  workbox.registerRoute(/^https:\/\/(?:coverartarchive\.org|.*archive\.org)\/.*/i, new workbox.CacheFirst({
+  workbox.registerRoute(/^https:\/\/(?:coverartarchive\.org|.*archive\.org|i\.scdn\.co|is\d+-ssl\.mzstatic\.com)\/.*/i, new workbox.CacheFirst({
     "cacheName": "album-artwork-cache",
     plugins: [new workbox.ExpirationPlugin({
       maxEntries: 250,

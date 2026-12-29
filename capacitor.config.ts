@@ -11,7 +11,7 @@ const config: CapacitorConfig = {
     cleartext: false,
   },
   android: {
-    backgroundColor: '#0B0B0A',
+    backgroundColor: '#090909',
     allowMixedContent: false,
   },
   plugins: {
@@ -22,7 +22,7 @@ const config: CapacitorConfig = {
     SplashScreen: {
       launchShowDuration: 1600,
       launchAutoHide: true,
-      backgroundColor: '#0B0B0A',
+      backgroundColor: '#090909',
       androidScaleType: 'CENTER_CROP',
       showSpinner: false,
       splashFullScreen: false,
@@ -30,7 +30,7 @@ const config: CapacitorConfig = {
     },
     StatusBar: {
       style: 'DARK',
-      backgroundColor: '#0B0B0A',
+      backgroundColor: '#090909',
       overlaysWebView: false,
     },
     FirebaseAuthentication: {

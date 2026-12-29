@@ -1,11 +1,18 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Search, X } from 'lucide-react';
+import { ArrowUpRight, LayoutGrid, List, Play, Plus, Search, X } from 'lucide-react';
 import type { AlbumRecord, DiaryAlbumSummary } from '../types.ts';
-import { getReleaseYear } from '../lib/date.ts';
+import { formatDisplayDate, getReleaseYear } from '../lib/date.ts';
+import { AlbumArtwork } from './AlbumArtwork.tsx';
 import { VinylAlbum, VinylToggleButton } from './VinylAlbum.tsx';
+import {
+  CatalogMeta,
+  EmptySleeveState,
+  VinylProgressRing,
+} from './ui/VinylPrimitives.tsx';
 
 type SortOption = 'recent' | 'alpha' | 'count';
 type StatusFilter = 'all' | 'in_progress' | 'completed';
+type ViewMode = 'grid' | 'index';
 
 interface AlbumDiaryViewProps {
   diaryAlbums: DiaryAlbumSummary[];
@@ -22,6 +29,7 @@ export const AlbumDiaryView: React.FC<AlbumDiaryViewProps> = ({
   const [artistFilter, setArtistFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [sortBy, setSortBy] = useState<SortOption>('recent');
+  const [viewMode, setViewMode] = useState<ViewMode>('grid');
   const [revealedId, setRevealedId] = useState<string | null>(null);
 
   const toggleVinyl = (rgId: string) => {
@@ -33,10 +41,11 @@ export const AlbumDiaryView: React.FC<AlbumDiaryViewProps> = ({
     return names.sort((a, b) => a.localeCompare(b));
   }, [diaryAlbums]);
 
-  const inProgressCount = useMemo(
-    () => diaryAlbums.filter((item) => item.progress?.status === 'in_progress').length,
+  const inProgressAlbums = useMemo(
+    () => diaryAlbums.filter((item) => item.progress?.status === 'in_progress'),
     [diaryAlbums],
   );
+  const inProgressCount = inProgressAlbums.length;
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -75,77 +84,166 @@ export const AlbumDiaryView: React.FC<AlbumDiaryViewProps> = ({
     [diaryAlbums],
   );
 
+  const showSpotlight =
+    inProgressCount > 0 && !search.trim() && artistFilter === 'all' && statusFilter === 'all';
+
   return (
-    <div className="space-y-9">
-      {/* Editorial Archive Masthead */}
-      <header className="flex flex-col gap-5 border-b border-[#F0EDE6]/[0.14] pb-8 md:flex-row md:items-end md:justify-between">
+    <div className="space-y-9 lg:space-y-11">
+      {/* Editorial Crate Masthead */}
+      <header className="flex flex-col gap-6 border-b border-[#F5F5F2]/[0.12] pb-7 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <p className="font-mono text-[11px] text-[#9B9991] tabular-nums">
-            {diaryAlbums.length} unique {diaryAlbums.length === 1 ? 'record' : 'records'}
-            <span aria-hidden="true" className="mx-2 text-[#6C6B64]">
-              /
-            </span>
-            {artistOptions.length} {artistOptions.length === 1 ? 'artist' : 'artists'}
-            <span aria-hidden="true" className="mx-2 text-[#6C6B64]">
-              /
-            </span>
-            {totalLogs} completed {totalLogs === 1 ? 'log' : 'logs'}
-            {inProgressCount > 0 && (
-              <>
-                <span aria-hidden="true" className="mx-2 text-[#6C6B64]">
-                  /
-                </span>
-                <span className="text-[#C9F23D]">{inProgressCount} in progress</span>
-              </>
-            )}
+          <p className="font-mono text-[11px] text-[#A1A1AA] tabular-nums">
+            <CatalogMeta
+              items={[
+                'Digital record crate',
+                `${artistOptions.length} ${artistOptions.length === 1 ? 'artist' : 'artists'}`,
+                inProgressCount > 0 && (
+                  <span key="prog" className="text-[#B7F000]">
+                    {inProgressCount} in progress
+                  </span>
+                ),
+              ]}
+            />
           </p>
-          <h1 className="mt-3 type-display text-[clamp(2.5rem,6vw,4.75rem)] font-extrabold leading-[0.94] text-[#F0EDE6]">
-            Album Diary
+          <h1 className="mt-2 type-display text-[clamp(2.35rem,5vw,3.9rem)] font-medium leading-[0.98] text-[#F5F5F2]">
+            Record <span className="type-editorial-italic text-[#B7F000]">Collection</span>
           </h1>
         </div>
 
-        {diaryAlbums.length > 0 && (
-          <button
-            type="button"
-            onClick={onStartLog}
-            className="type-condensed inline-flex min-h-[46px] shrink-0 items-center justify-center gap-2 border border-[#F0EDE6]/25 px-5 text-sm font-bold text-[#F0EDE6] transition-colors hover:border-[#C9F23D] hover:bg-[#C9F23D] hover:text-[#0B0B0A] whitespace-nowrap"
-          >
-            <Plus className="h-4 w-4" strokeWidth={2.5} />
-            <span>Log visit</span>
-          </button>
-        )}
+        <div className="flex flex-wrap items-end gap-6 sm:gap-8">
+          <div className="flex items-baseline gap-6 tabular-nums">
+            <div>
+              <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#71717A]">
+                Records
+              </p>
+              <p className="mt-1 type-display text-3xl font-medium leading-none text-[#F5F5F2]">
+                {diaryAlbums.length}
+              </p>
+            </div>
+            <div className="border-l border-[#F5F5F2]/[0.10] pl-6">
+              <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#71717A]">
+                Listens
+              </p>
+              <p className="mt-1 type-display text-3xl font-medium leading-none text-[#B7F000]">
+                {totalLogs}
+              </p>
+            </div>
+          </div>
+
+          {diaryAlbums.length > 0 && (
+            <button
+              type="button"
+              onClick={onStartLog}
+              className="type-ui press-tactile inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-[2px] bg-[#B7F000] px-5 text-sm font-semibold text-[#090909] whitespace-nowrap transition-colors hover:bg-[#C8F533]"
+            >
+              <Plus className="h-4 w-4" strokeWidth={2.5} />
+              <span>Log visit</span>
+            </button>
+          )}
+        </div>
       </header>
 
-      {/* Hairline Filter & Sort Bar */}
-      <div className="flex flex-col gap-4 border-b border-[#F0EDE6]/[0.1] pb-5 md:flex-row md:items-end md:justify-between">
-        <div className="relative flex-1 md:max-w-md">
-          <Search className="pointer-events-none absolute left-0 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6C6B64]" />
+      {/* Active Rotations / In-Progress Crate Spotlight */}
+      {showSpotlight && (
+        <section
+          aria-label="In progress records"
+          className="rounded-[2px] border border-[#B7F000]/25 bg-[#131313] p-5 sm:p-6"
+        >
+          <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2 border-b border-[#F5F5F2]/[0.08] pb-3">
+            <div>
+              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#B7F000]">
+                Currently spinning
+              </p>
+              <h2 className="mt-0.5 type-display text-2xl font-medium text-[#F5F5F2]">
+                Resume unfinished records
+              </h2>
+            </div>
+            <span className="font-mono text-xs text-[#A1A1AA] tabular-nums">
+              {inProgressCount} active
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {inProgressAlbums.slice(0, 3).map((item) => {
+              const prog = item.progress!;
+              return (
+                <button
+                  key={item.album.musicbrainzReleaseGroupId}
+                  type="button"
+                  onClick={() => onOpenAlbum(item.album)}
+                  className="vinyl-card group flex items-center gap-4 rounded-[2px] border border-[#F5F5F2]/[0.10] bg-[#090909]/70 p-3.5 text-left transition-colors hover:border-[#B7F000]/60"
+                >
+                  <div className="w-[82px] shrink-0 pr-[22px]">
+                    <VinylAlbum
+                      key={item.album.musicbrainzReleaseGroupId}
+                      title={item.album.title}
+                      artistName={item.album.artistName}
+                      artworkUrl={item.album.artworkUrl}
+                      releaseGroupId={item.album.musicbrainzReleaseGroupId}
+                      releaseId={item.album.musicbrainzReleaseId}
+                      releaseDate={item.album.releaseDate}
+                      size="sm"
+                      polySleeve={false}
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="line-clamp-2 type-display text-[15px] font-medium leading-tight text-[#F5F5F2] transition-colors group-hover:text-[#B7F000]">
+                      {item.album.title}
+                    </p>
+                    <p className="truncate text-xs text-[#A1A1AA]">{item.album.artistName}</p>
+                    <p className="inline-flex items-center gap-1.5 font-mono text-[10px] text-[#B7F000] tabular-nums">
+                      <Play className="h-2.5 w-2.5 fill-current" />
+                      <span>
+                        {prog.totalTracks
+                          ? `${prog.completedCount}/${prog.totalTracks} tracks`
+                          : `${prog.completedCount} logged`}
+                      </span>
+                    </p>
+                  </div>
+                  <VinylProgressRing
+                    percent={Math.max(5, prog.percentComplete ?? 0)}
+                    size={44}
+                    strokeWidth={3}
+                    label={`${prog.percentComplete ?? 0}%`}
+                    ariaLabel={`${prog.percentComplete ?? 0} percent completed`}
+                  />
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Elegant Crate Filter, Sort & View Mode Bar */}
+      <div className="flex flex-col gap-4 border-b border-[#F5F5F2]/[0.10] pb-5 xl:flex-row xl:items-end xl:justify-between">
+        <div className="relative flex-1 xl:max-w-sm">
+          <Search className="pointer-events-none absolute left-0 top-1/2 h-4 w-4 -translate-y-1/2 text-[#71717A]" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search album or artist…"
+            placeholder="Filter crate by title or artist…"
             aria-label="Search album or artist"
-            className="min-h-[44px] w-full border-b border-[#F0EDE6]/[0.2] bg-transparent pl-7 pr-8 text-sm text-[#F0EDE6] placeholder:text-[#6C6B64] transition-colors focus:border-[#C9F23D] focus:outline-none"
+            className="min-h-[42px] w-full border-b border-[#F5F5F2]/[0.18] bg-transparent pl-7 pr-8 text-sm text-[#F5F5F2] placeholder:text-[#71717A] transition-colors focus:border-[#B7F000] focus:outline-none"
           />
           {search && (
             <button
               type="button"
               onClick={() => setSearch('')}
               aria-label="Clear search"
-              className="absolute right-0 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center text-[#6C6B64] transition-colors hover:text-[#F0EDE6]"
+              className="absolute right-0 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center text-[#71717A] transition-colors hover:text-[#F5F5F2]"
             >
               <X className="h-4 w-4" />
             </button>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-4">
+        <div className="flex flex-wrap items-center gap-3">
           <select
             value={artistFilter}
             onChange={(e) => setArtistFilter(e.target.value)}
             aria-label="Filter by artist"
-            className="min-h-[44px] max-w-[220px] border-b border-[#F0EDE6]/[0.2] bg-[#0B0B0A] pr-6 text-sm text-[#F0EDE6] transition-colors hover:border-[#F0EDE6]/45 focus:border-[#C9F23D] focus:outline-none"
+            className="min-h-[40px] max-w-[200px] border-b border-[#F5F5F2]/[0.18] bg-[#090909] pr-6 text-xs text-[#F5F5F2] transition-colors hover:border-[#F5F5F2]/40 focus:border-[#B7F000] focus:outline-none"
           >
             <option value="all">All artists</option>
             {artistOptions.map((artist) => (
@@ -157,7 +255,7 @@ export const AlbumDiaryView: React.FC<AlbumDiaryViewProps> = ({
 
           {inProgressCount > 0 && (
             <div
-              className="flex items-center border border-[#F0EDE6]/[0.14]"
+              className="flex items-center overflow-hidden rounded-[2px] border border-[#F5F5F2]/[0.14]"
               role="group"
               aria-label="Filter by progress"
             >
@@ -172,10 +270,10 @@ export const AlbumDiaryView: React.FC<AlbumDiaryViewProps> = ({
                   key={opt.id}
                   type="button"
                   onClick={() => setStatusFilter(opt.id)}
-                  className={`type-condensed min-h-[40px] px-3 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                  className={`type-ui min-h-[38px] shrink-0 px-3 text-xs font-medium whitespace-nowrap transition-colors ${
                     statusFilter === opt.id
-                      ? 'bg-[#C9F23D] text-[#0B0B0A]'
-                      : 'bg-transparent text-[#9B9991] hover:text-[#F0EDE6]'
+                      ? 'bg-[#B7F000] text-[#090909]'
+                      : 'bg-transparent text-[#A1A1AA] hover:text-[#F5F5F2]'
                   }`}
                 >
                   {opt.label}
@@ -185,7 +283,7 @@ export const AlbumDiaryView: React.FC<AlbumDiaryViewProps> = ({
           )}
 
           <div
-            className="flex items-center border border-[#F0EDE6]/[0.14]"
+            className="flex items-center overflow-hidden rounded-[2px] border border-[#F5F5F2]/[0.14]"
             role="group"
             aria-label="Sort albums"
           >
@@ -193,66 +291,105 @@ export const AlbumDiaryView: React.FC<AlbumDiaryViewProps> = ({
               [
                 { id: 'recent', label: 'Recent' },
                 { id: 'alpha', label: 'A–Z' },
-                { id: 'count', label: 'Most logged' },
+                { id: 'count', label: 'Most played' },
               ] as const
             ).map((opt) => (
               <button
                 key={opt.id}
                 type="button"
                 onClick={() => setSortBy(opt.id)}
-                className={`type-condensed min-h-[40px] px-3.5 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                className={`type-ui min-h-[38px] shrink-0 px-3 text-xs font-medium whitespace-nowrap transition-colors ${
                   sortBy === opt.id
-                    ? 'bg-[#F0EDE6] text-[#0B0B0A]'
-                    : 'bg-transparent text-[#9B9991] hover:text-[#F0EDE6]'
+                    ? 'bg-[#F5F5F2] text-[#090909]'
+                    : 'bg-transparent text-[#A1A1AA] hover:text-[#F5F5F2]'
                 }`}
               >
                 {opt.label}
               </button>
             ))}
           </div>
+
+          {/* Grid vs Index Toggle */}
+          <div
+            className="flex items-center overflow-hidden rounded-[2px] border border-[#F5F5F2]/[0.14]"
+            role="group"
+            aria-label="Display layout"
+          >
+            <button
+              type="button"
+              onClick={() => setViewMode('grid')}
+              aria-pressed={viewMode === 'grid'}
+              aria-label="Sleeve grid view"
+              title="Sleeve grid"
+              className={`inline-flex h-[38px] w-[38px] items-center justify-center transition-colors ${
+                viewMode === 'grid'
+                  ? 'bg-[#F5F5F2] text-[#090909]'
+                  : 'text-[#A1A1AA] hover:text-[#F5F5F2]'
+              }`}
+            >
+              <LayoutGrid className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('index')}
+              aria-pressed={viewMode === 'index'}
+              aria-label="Catalog index view"
+              title="Catalog index"
+              className={`inline-flex h-[38px] w-[38px] items-center justify-center border-l border-[#F5F5F2]/[0.14] transition-colors ${
+                viewMode === 'index'
+                  ? 'bg-[#F5F5F2] text-[#090909]'
+                  : 'text-[#A1A1AA] hover:text-[#F5F5F2]'
+              }`}
+            >
+              <List className="h-4 w-4" />
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Curated Vinyl Archive Grid */}
+      {/* Content */}
       {diaryAlbums.length === 0 ? (
-        <div className="border border-dashed border-[#F0EDE6]/[0.16] bg-[#121210]/60 px-6 py-20 text-center">
-          <p className="type-display text-2xl font-bold text-[#F0EDE6]">Your archive is empty</p>
-          <p className="mx-auto mt-2 max-w-sm text-sm text-[#9B9991]">
-            Log albums during a gym session and their square sleeves will populate this curated
-            shelf.
-          </p>
-          <button
-            type="button"
-            onClick={onStartLog}
-            className="type-condensed mt-7 inline-flex min-h-[48px] items-center justify-center gap-2 bg-[#C9F23D] px-6 text-sm font-bold text-[#0B0B0A] transition-colors hover:bg-[#D8FA5E]"
-          >
-            <Plus className="h-4 w-4" strokeWidth={2.5} />
-            <span>Log a gym visit</span>
-          </button>
-        </div>
+        <EmptySleeveState
+          title="Your crate is empty"
+          description="Log albums during a gym session and their vinyl sleeves will fill this curated record collection."
+          action={
+            <button
+              type="button"
+              onClick={onStartLog}
+              className="type-ui inline-flex min-h-[46px] items-center justify-center gap-2 rounded-[2px] bg-[#B7F000] px-6 text-sm font-semibold text-[#090909] transition-colors hover:bg-[#C8F533]"
+            >
+              <Plus className="h-4 w-4" strokeWidth={2.5} />
+              <span>Log a gym visit</span>
+            </button>
+          }
+        />
       ) : filtered.length === 0 ? (
-        <div className="border border-[#F0EDE6]/[0.12] bg-[#121210] px-6 py-14 text-center">
-          <p className="text-sm text-[#F0EDE6]">No records match your current search or filter.</p>
+        <div className="rounded-[2px] border border-[#F5F5F2]/[0.10] bg-[#131313] px-6 py-14 text-center">
+          <p className="text-sm text-[#F5F5F2]">No records match your current search or filter.</p>
           <button
             type="button"
             onClick={() => {
               setSearch('');
               setArtistFilter('all');
+              setStatusFilter('all');
             }}
-            className="mt-3 font-mono text-xs text-[#C9F23D] underline underline-offset-4 hover:text-[#D8FA5E]"
+            className="mt-3 font-mono text-xs text-[#B7F000] underline underline-offset-4 hover:text-[#C8F533]"
           >
             Clear filters
           </button>
         </div>
-      ) : (
-        <div className="grid grid-cols-2 gap-x-5 gap-y-10 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 lg:gap-x-6 lg:gap-y-12">
+      ) : viewMode === 'grid' ? (
+        /* Spacious Artwork-Dominant Record Crate Grid */
+        <div className="grid grid-cols-2 gap-x-5 gap-y-10 sm:grid-cols-3 lg:grid-cols-4 lg:gap-x-7 lg:gap-y-12">
           {filtered.map((item, idx) => {
             const year = getReleaseYear(item.album.releaseDate);
             const isRevealed = revealedId === item.album.musicbrainzReleaseGroupId;
+            const isInProgress = item.progress?.status === 'in_progress';
             return (
               <article
                 key={item.album.musicbrainzReleaseGroupId}
-                className={`vinyl-card group flex flex-col ${
+                style={{ animationDelay: `${Math.min(idx * 30, 320)}ms` }}
+                className={`vinyl-card sleeve-settle crate-shelf-surface group flex flex-col ${
                   isRevealed ? 'vinyl-card--revealed' : ''
                 }`}
               >
@@ -260,7 +397,7 @@ export const AlbumDiaryView: React.FC<AlbumDiaryViewProps> = ({
                   type="button"
                   onClick={() => onOpenAlbum(item.album)}
                   aria-label={`Open ${item.album.title} by ${item.album.artistName}`}
-                  className="block w-full pr-[16%] text-left focus-visible:outline-offset-4"
+                  className="press-tactile block w-full pr-[24%] text-left focus-visible:outline-offset-4"
                 >
                   <VinylAlbum
                     title={item.album.title}
@@ -274,53 +411,123 @@ export const AlbumDiaryView: React.FC<AlbumDiaryViewProps> = ({
                   />
                 </button>
 
-                <div className="mt-3 flex items-center justify-between gap-1 border-t border-[#F0EDE6]/[0.1] pt-2">
+                {isInProgress && item.progress && (
+                  <div className="mt-3 h-[2px] w-[76%] overflow-hidden rounded-full bg-[#F5F5F2]/[0.12]">
+                    <div
+                      className="h-full rounded-full bg-[#B7F000]"
+                      style={{ width: `${Math.max(6, item.progress.percentComplete ?? 0)}%` }}
+                    />
+                  </div>
+                )}
+
+                <div className="mt-2.5 flex items-start justify-between gap-1 pt-1">
                   <button
                     type="button"
                     onClick={() => onOpenAlbum(item.album)}
                     className="min-w-0 flex-1 text-left"
                   >
-                    <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-[#6C6B64] tabular-nums">
-                      <span>{String(idx + 1).padStart(2, '0')}</span>
+                    <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-[#71717A] tabular-nums">
                       <span>
-                        {year ? `${year} · ` : ''}
-                        {item.progress?.status === 'in_progress' ? (
-                          <span className="text-[#C9F23D]">
+                        {String(idx + 1).padStart(2, '0')}
+                        {year ? ` · ${year}` : ''}
+                      </span>
+                      <span>
+                        {isInProgress && item.progress ? (
+                          <span className="text-[#B7F000]">
                             {item.progress.totalTracks
                               ? `${item.progress.completedCount}/${item.progress.totalTracks}`
                               : `${item.progress.completedCount} trk`}
                           </span>
                         ) : (
-                          <span className="text-[#C9F23D]">×{item.logCount}</span>
+                          <span className="text-[#F5F5F2]">×{item.logCount}</span>
                         )}
                       </span>
                     </div>
-                    {item.progress?.status === 'in_progress' && (
-                      <div className="mt-1.5 h-[2px] w-full bg-[#F0EDE6]/[0.1]">
-                        <div
-                          className="h-full bg-[#C9F23D]"
-                          style={{ width: `${Math.max(5, item.progress.percentComplete ?? 0)}%` }}
-                        />
-                      </div>
-                    )}
-                    <p className="mt-1 truncate font-display text-[16px] font-bold leading-snug text-[#F0EDE6] transition-colors group-hover:text-[#C9F23D]">
+                    <p className="mt-1 truncate type-display text-[18px] font-medium leading-snug text-[#F5F5F2] transition-colors group-hover:text-[#B7F000]">
                       {item.album.title}
                     </p>
-                    <p className="truncate text-xs text-[#9B9991]">
-                      {item.album.artistName}
-                    </p>
+                    <p className="truncate text-xs text-[#A1A1AA]">{item.album.artistName}</p>
                   </button>
                   <VinylToggleButton
                     albumTitle={item.album.title}
                     revealed={isRevealed}
                     onToggle={() => toggleVinyl(item.album.musicbrainzReleaseGroupId)}
-                    className="-mr-2 self-end"
+                    className="-mr-2 -mt-1"
                   />
                 </div>
               </article>
             );
           })}
         </div>
+      ) : (
+        /* Editorial Catalog Index Table View */
+        <ol className="divide-y divide-[#F5F5F2]/[0.08] border-y border-[#F5F5F2]/[0.12]">
+          {filtered.map((item, idx) => {
+            const year = getReleaseYear(item.album.releaseDate);
+            const isInProgress = item.progress?.status === 'in_progress';
+            return (
+              <li key={item.album.musicbrainzReleaseGroupId}>
+                <button
+                  type="button"
+                  onClick={() => onOpenAlbum(item.album)}
+                  className="group flex w-full items-center gap-4 py-3.5 text-left transition-colors hover:bg-[#131313] sm:-mx-3 sm:px-3"
+                >
+                  <span className="hidden w-7 shrink-0 font-mono text-xs text-[#71717A] tabular-nums sm:inline">
+                    {String(idx + 1).padStart(2, '0')}
+                  </span>
+
+                  <div className="w-12 shrink-0">
+                    <AlbumArtwork
+                      title={item.album.title}
+                      artistName={item.album.artistName}
+                      artworkUrl={item.album.artworkUrl}
+                      releaseGroupId={item.album.musicbrainzReleaseGroupId}
+                      releaseId={item.album.musicbrainzReleaseId}
+                      size="xs"
+                    />
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate type-display text-lg font-medium text-[#F5F5F2] transition-colors group-hover:text-[#B7F000]">
+                      {item.album.title}
+                    </p>
+                    <p className="truncate text-xs text-[#A1A1AA]">
+                      {item.album.artistName}
+                      {year ? ` · ${year}` : ''}
+                    </p>
+                  </div>
+
+                  <div className="hidden shrink-0 text-right font-mono text-[11px] text-[#71717A] tabular-nums md:block">
+                    {formatDisplayDate(item.lastLoggedDate, { includeYear: true })}
+                  </div>
+
+                  <div className="flex shrink-0 items-center justify-end gap-3 sm:min-w-[116px]">
+                    {isInProgress && item.progress ? (
+                      <span className="inline-flex items-center gap-2 font-mono text-xs text-[#B7F000] tabular-nums">
+                        <VinylProgressRing
+                          percent={Math.max(6, item.progress.percentComplete ?? 0)}
+                          size={30}
+                          strokeWidth={2.5}
+                          ariaLabel={`${item.progress.completedCount} tracks completed`}
+                        />
+                        <span>
+                          {item.progress.totalTracks
+                            ? `${item.progress.completedCount}/${item.progress.totalTracks}`
+                            : `${item.progress.completedCount}`}
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="font-mono text-xs text-[#F5F5F2] tabular-nums">
+                        ×{item.logCount}
+                      </span>
+                    )}
+                    <ArrowUpRight className="h-4 w-4 text-[#52525B] transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#B7F000]" />
+                  </div>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
       )}
     </div>
   );

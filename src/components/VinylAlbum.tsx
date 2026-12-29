@@ -11,17 +11,11 @@ export interface VinylAlbumProps {
   releaseId?: string | null;
   releaseDate?: string | null;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
-  /** 'card' rests with ~13% vinyl peek and slides out on hover or toggle; 'detail' emerges smoothly and spins slowly while visible. */
   variant?: 'card' | 'detail';
-  /** Controlled reveal state (used by explicit toggle button on touch/hybrid/keyboard). */
   revealed?: boolean;
-  /** Allow pausing rotation on the detail view when needed. */
   spinning?: boolean;
-  /** Show the subtle clear polyethylene outer sleeve layer over the artwork. */
   polySleeve?: boolean;
-  /** Eagerly load hero album artwork above the fold. */
   priority?: boolean;
-  /** Reports natural dimensions of the loaded sleeve image. */
   onArtworkInfo?: (info: ArtworkLoadInfo | null) => void;
   className?: string;
   sleeveClassName?: string;
@@ -52,7 +46,6 @@ export const VinylAlbum: React.FC<VinylAlbumProps> = ({
     () => typeof document === 'undefined' || document.visibilityState === 'visible',
   );
 
-  // Small center label stays lightweight with 500px archive thumbnails, while always honoring custom artwork
   const labelCandidates = useMemo(
     () =>
       getArtworkCandidates({
@@ -70,7 +63,6 @@ export const VinylAlbum: React.FC<VinylAlbumProps> = ({
     setLabelIdx(0);
   }, [labelCandidatesKey]);
 
-  // Monitor visibility only when vinyl is actively spinning (detail view or revealed card)
   const needsVisibilityTracking = variant === 'detail' || revealed;
 
   useEffect(() => {
@@ -119,6 +111,7 @@ export const VinylAlbum: React.FC<VinylAlbumProps> = ({
   const rootClasses = [
     'vinyl-album',
     variant === 'detail' ? 'vinyl-album--detail' : 'vinyl-album--interactive',
+    spinning ? 'vinyl-album--can-spin' : '',
     variant === 'detail' && detailEntered ? 'vinyl-album--entered' : '',
     variant === 'card' && revealed ? 'vinyl-album--revealed' : '',
     shouldSpin ? 'vinyl-album--spinning' : '',
@@ -129,7 +122,7 @@ export const VinylAlbum: React.FC<VinylAlbumProps> = ({
 
   return (
     <div ref={containerRef} className={rootClasses}>
-      {/* Realistic CSS-generated vinyl disc always partially exposed behind the sleeve */}
+      {/* Realistic CSS-generated vinyl disc partially exposed behind the sleeve */}
       <div className="vinyl-disc-slot" aria-hidden="true">
         <div className="vinyl-disc">
           <div className="vinyl-spin-layer">
@@ -146,7 +139,7 @@ export const VinylAlbum: React.FC<VinylAlbumProps> = ({
                   className="vinyl-label-img"
                 />
               ) : (
-                <span className="font-mono text-[7px] font-bold tracking-[0.08em] text-[#C9F23D]/80">
+                <span className="font-mono text-[7px] font-bold tracking-[0.08em] text-[#B7F000]/90">
                   LP
                 </span>
               )}
@@ -169,7 +162,7 @@ export const VinylAlbum: React.FC<VinylAlbumProps> = ({
           size={size}
           priority={priority}
           onArtworkInfo={onArtworkInfo}
-          className="h-full w-full"
+          className="h-full w-full rounded-none border-0"
         />
         {polySleeve && <div className="vinyl-poly-sleeve" aria-hidden="true" />}
       </div>
@@ -186,7 +179,7 @@ interface VinylToggleButtonProps {
 
 /**
  * Accessible 44×44px explicit vinyl peek/spin control for touch devices,
- * hybrid tablets, and keyboard users. Never nested inside the album link button.
+ * hybrid tablets, and keyboard users.
  */
 export const VinylToggleButton: React.FC<VinylToggleButtonProps> = ({
   albumTitle,
@@ -208,10 +201,10 @@ export const VinylToggleButton: React.FC<VinylToggleButtonProps> = ({
       className={`vinyl-toggle-btn inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center ${className}`}
     >
       <span
-        className={`flex h-7 w-7 items-center justify-center rounded-full border backdrop-blur-[1px] transition-colors ${
+        className={`flex h-7 w-7 items-center justify-center rounded-full border transition-colors ${
           revealed
-            ? 'border-[#C9F23D] bg-[#C9F23D] text-[#0B0B0A]'
-            : 'border-[#F0EDE6]/25 bg-[#0B0B0A]/80 text-[#F0EDE6] hover:border-[#C9F23D] hover:text-[#C9F23D]'
+            ? 'border-[#B7F000] bg-[#B7F000] text-[#090909]'
+            : 'border-[#F5F5F2]/20 bg-[#090909]/85 text-[#F5F5F2] hover:border-[#B7F000] hover:text-[#B7F000]'
         }`}
       >
         <Disc3
@@ -258,19 +251,19 @@ export const VinylLoader: React.FC<VinylLoaderProps> = ({
           cx="18"
           cy="18"
           r="16"
-          fill="#121210"
-          stroke="rgba(240,237,230,0.22)"
+          fill="#141414"
+          stroke="rgba(245, 245, 242,0.20)"
           strokeWidth="1.25"
         />
-        <circle cx="18" cy="18" r="12.2" stroke="rgba(240,237,230,0.12)" strokeWidth="0.9" />
+        <circle cx="18" cy="18" r="12.2" stroke="rgba(245, 245, 242,0.10)" strokeWidth="0.9" />
         <path
           d="M18 4.2A13.8 13.8 0 0 1 31.8 18"
-          stroke="#C9F23D"
+          stroke="#B7F000"
           strokeWidth="1.75"
           strokeLinecap="round"
         />
-        <circle cx="18" cy="18" r="5.5" fill="#C9F23D" fillOpacity="0.9" />
-        <circle cx="18" cy="18" r="1.9" fill="#0B0B0A" />
+        <circle cx="18" cy="18" r="5.5" fill="#B7F000" fillOpacity="0.92" />
+        <circle cx="18" cy="18" r="1.9" fill="#090909" />
       </svg>
     </span>
   );
