@@ -12,7 +12,10 @@ import {
   WifiOff,
 } from 'lucide-react';
 import type { AppView, ProfileRecord } from '../types.ts';
+import { isNativePlatform, openExternalUrl } from '../lib/native.ts';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
+
+const CREATOR_GITHUB_URL = 'https://github.com/seshapriyan44';
 
 interface AppShellProps {
   activeView: AppView;
@@ -231,7 +234,23 @@ export const AppShell: React.FC<AppShellProps> = ({
             />
           </button>
 
-          <p className="px-1 font-mono text-[10px] text-[#71717A]">Made by Seshapriyan</p>
+          <p className="px-1 font-mono text-[10px] text-[#71717A]">
+            Made by{' '}
+            <a
+              href={CREATOR_GITHUB_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => {
+                if (isNativePlatform()) {
+                  e.preventDefault();
+                  void openExternalUrl(CREATOR_GITHUB_URL);
+                }
+              }}
+              className="text-[#B7F000] underline-offset-4 transition-colors hover:text-[#C8F533] hover:underline"
+            >
+              Seshapriyan
+            </a>
+          </p>
         </div>
       </aside>
 
@@ -326,7 +345,23 @@ export const AppShell: React.FC<AppShellProps> = ({
                 </span>
                 <span>Gym album ledger</span>
               </span>
-              <span>Made by Seshapriyan</span>
+              <span>
+                Made by{' '}
+                <a
+                  href={CREATOR_GITHUB_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => {
+                    if (isNativePlatform()) {
+                      e.preventDefault();
+                      void openExternalUrl(CREATOR_GITHUB_URL);
+                    }
+                  }}
+                  className="text-[#B7F000] underline-offset-4 transition-colors hover:text-[#C8F533] hover:underline"
+                >
+                  Seshapriyan
+                </a>
+              </span>
             </div>
           </footer>
         </main>
