@@ -1,20 +1,25 @@
-name: Build Android Debug APK
+name: Build Android Release APK
 
 on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Optional release tag (defaults to v<versionName>, e.g. v2.0.0).'
+        description: 'Optional release tag (defaults to v<versionName>, e.g. v3.0.0).'
         required: false
         type: string
       release_title:
-        description: 'Optional release title (defaults to DiscLog Android V<major>).'
+        description: 'Optional release title (defaults to DiscLog V<versionName>).'
         required: false
         type: string
       release_notes:
         description: 'Optional custom release notes body.'
         required: false
         type: string
+      publish_release:
+        description: 'Publish/replace the APK on GitHub Releases automatically.'
+        required: false
+        type: boolean
+        default: false
   push:
     tags:
       - 'v*'
@@ -40,8 +45,8 @@ env:
   VITE_API_BASE_URL: https://disclog.ai.studio
 
 jobs:
-  build-debug-apk:
-    name: Build DiscLog Debug APK
+  build-release-apk:
+    name: Build DiscLog Signed Release APK
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
@@ -124,8 +129,8 @@ jobs:
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > "$RUNNER_TEMP/disclog-debug.jks"
-          test -s "$RUNNER_TEMP/disclog-debug.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > "$RUNNER_TEMP/disclog-release.jks"
+          test -s "$RUNNER_TEMP/disclog-release.jks"
 
       - name: Verify bundled assets, native auth config, and permanent application ID
         run: |
@@ -142,45 +147,51 @@ jobs:
       - name: Cache Gradle packages
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build Signed Debug APK
+      - name: Build Signed Release APK
         working-directory: android
         env:
-          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/disclog-debug.jks
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/disclog-release.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleRelease --no-daemon
 
-      - name: Verify APK signature, package ID, and version metadata
+      - name: Verify APK signature, non-debuggable flag, package ID, and version metadata
         run: |
-          APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
+          APK_PATH="android/app/build/outputs/apk/release/app-release.apk"
           BUILD_TOOLS="${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools/36.0.0"
           "$BUILD_TOOLS/apksigner" verify --print-certs "$APK_PATH" | grep -E 'Signer #1 certificate (DN|SHA-1|SHA-256)'
-          BADGING="$("$BUILD_TOOLS/aapt2" dump badging "$APK_PATH" | head -n 1)"
+          DUMP="$("$BUILD_TOOLS/aapt2" dump badging "$APK_PATH")"
+          BADGING="$(printf '%s\n' "$DUMP" | sed -n '1p')"
           echo "$BADGING"
           printf '%s' "$BADGING" | grep -q "name='com.s44.disclog'"
+          if printf '%s\n' "$DUMP" | grep -q "application-debuggable"; then
+            echo "ERROR: APK is marked debuggable; expected a non-debuggable release build."
+            exit 1
+          fi
           GRADLE_VC="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]+([0-9]+).*/\1/p' android/app/build.gradle | head -n 1)"
           GRADLE_VN="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]+"([^"]+)".*/\1/p' android/app/build.gradle | head -n 1)"
           printf '%s' "$BADGING" | grep -q "versionCode='${GRADLE_VC}'"
           printf '%s' "$BADGING" | grep -q "versionName='${GRADLE_VN}'"
-          echo "Verified APK com.s44.disclog v${GRADLE_VN} (versionCode ${GRADLE_VC})"
+          echo "Verified signed release APK com.s44.disclog v${GRADLE_VN} (versionCode ${GRADLE_VC})"
 
       - name: Clean up decoded secrets
         if: always()
         run: |
-          rm -f android/app/google-services.json "$RUNNER_TEMP/disclog-debug.jks"
+          rm -f android/app/google-services.json "$RUNNER_TEMP/disclog-release.jks"
 
-      - name: Upload Debug APK artifact
+      - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DiscLog-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: DiscLog-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
 
       - name: Publish APK to GitHub Releases
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish_release == true }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -188,7 +199,7 @@ jobs:
           RELEASE_TITLE_INPUT: ${{ inputs.release_title }}
           RELEASE_NOTES_INPUT: ${{ inputs.release_notes }}
         run: |
-          SRC_APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          SRC_APK="android/app/build/outputs/apk/release/app-release.apk"
           SHORT_SHA="${GITHUB_SHA:0:7}"
           NOTES_FILE="$RUNNER_TEMP/release-notes.md"
 
@@ -212,7 +223,7 @@ jobs:
           if [ -n "$RELEASE_TITLE_INPUT" ]; then
             TITLE="$RELEASE_TITLE_INPUT"
           else
-            TITLE="DiscLog Android V${MAJOR_VER}"
+            TITLE="DiscLog V${GRADLE_VN}"
           fi
 
           ASSET="DiscLog-${TAG}.apk"
@@ -221,11 +232,12 @@ jobs:
             if [ -n "$RELEASE_NOTES_INPUT" ]; then
               printf '%s\n' "$RELEASE_NOTES_INPUT"
             else
-              echo "**What's New in V${MAJOR_VER}**"
-              echo "- Partial album listening with track-by-track logging."
-              echo "- Resume unfinished albums across multiple days."
-              echo "- Improved listening progress and session tracking."
-              echo "- General improvements and bug fixes."
+              echo "**What's New in V${GRADLE_VN}**"
+              echo "- Complete V3 visual redesign with the original circular lime-green DiscLog mark."
+              echo "- Gym-first Home, Collection, Journal/Calendar, and Statistics experience."
+              echo "- Responsive desktop, laptop, tablet, and mobile layouts."
+              echo "- Clickable green creator nametag linking to GitHub."
+              echo "- Album logging, multi-day track selection, attendance streaks, None sessions, offline sync queue, and optional account sync."
             fi
             echo ""
             echo "## Install & Update"

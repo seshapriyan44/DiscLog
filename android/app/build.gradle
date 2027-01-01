@@ -27,6 +27,15 @@ android {
                 keyPassword System.getenv('ANDROID_KEY_PASSWORD')
             }
         }
+        release {
+            def ciKeystorePath = System.getenv('ANDROID_KEYSTORE_PATH')
+            if (ciKeystorePath) {
+                storeFile file(ciKeystorePath)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+            }
+        }
     }
     buildTypes {
         debug {
@@ -35,6 +44,9 @@ android {
             }
         }
         release {
+            if (System.getenv('ANDROID_KEYSTORE_PATH')) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
